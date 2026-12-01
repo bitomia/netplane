@@ -40,12 +40,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
         include:
           - os: ubuntu-latest
             archive: netplane-linux-amd64.tgz
             binary: netplane
             target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            archive: netplane-linux-arm64.tgz
+            binary: netplane
+            target: aarch64-unknown-linux-gnu
           - os: macos-latest
             archive: netplane-darwin-universal.tgz
             binary: netplane

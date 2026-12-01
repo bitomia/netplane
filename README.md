@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/bitomia/netplane/main/scripts/insta
 
 Prerequisites:
 
-* Linux x86
+* Linux x86_64 or aarch64
 * Systemd
 
 

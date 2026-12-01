@@ -9,7 +9,6 @@
 set -eu
 
 REPO="bitomia/netplane"
-ARCHIVE="netplane-linux-amd64.tgz"
 INSTALL_DIR="/opt/netplane"
 UNIT_FILE="/etc/systemd/system/netplane-client.service"
 LINK_TIMEOUT=30
@@ -64,7 +63,11 @@ main() {
     [ -z "$link" ] || [ -z "$dynamic_link" ] || die "--link and --dynamic-link are mutually exclusive"
     [ "$(id -u)" -eq 0 ] || die "must run as root (pipe into 'sudo sh')"
     [ "$(uname -s)" = "Linux" ] || die "only Linux is supported"
-    [ "$(uname -m)" = "x86_64" ] || die "only x86_64 is supported (got $(uname -m))"
+    case "$(uname -m)" in
+        x86_64 | amd64) ARCHIVE="netplane-linux-amd64.tgz" ;;
+        aarch64 | arm64) ARCHIVE="netplane-linux-arm64.tgz" ;;
+        *) die "unsupported architecture: $(uname -m) (supported: x86_64, aarch64)" ;;
+    esac
     command -v systemctl >/dev/null || die "systemd is required"
     command -v curl >/dev/null || die "curl is required"
     command -v sha256sum >/dev/null || die "sha256sum is required"
