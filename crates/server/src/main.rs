@@ -77,7 +77,11 @@ async fn main() -> Result<(), ProcessError> {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
-    info!("Netplane server rev {}", netplane_common::git_rev_main!());
+    info!(
+        "Netplane server v{}-{}",
+        env!("CARGO_PKG_VERSION"),
+        netplane_common::git_rev_main!()
+    );
 
     dotenv().ok();
     crypto::check_env();

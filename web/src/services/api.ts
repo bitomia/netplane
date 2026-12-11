@@ -14,6 +14,7 @@ export interface ServerStats {
   in_bytes: number;
   out_bytes: number;
   version: string;
+  rev: string;
 }
 
 export interface Client {

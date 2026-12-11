@@ -25,6 +25,8 @@ static GLOBAL_RT: Lazy<Runtime> =
 static CANCEL_TOKEN: Lazy<Mutex<CancellationToken>> =
     Lazy::new(|| Mutex::new(CancellationToken::new()));
 
+const RECONNECT_DELAY: Duration = Duration::from_secs(5);
+
 async fn do_handshake(
     authkey_path: *const c_char,
     public_filepath: *const c_char,
@@ -614,27 +616,76 @@ pub unsafe extern "C" fn netplane_client_run(
             }
         };
 
-        match client::run(
-            tun_dev,
-            host,
+        let mut session = match client::run(
+            tun_dev.clone(),
+            host.clone(),
             port_opt,
-            transport_type_opt,
+            transport_type_opt.clone(),
             loopback_relay,
             no_encryption,
             false,
             authkey_path,
             public_filepath,
             private_filepath,
-            Some(cancel_token),
+            Some(cancel_token.clone()),
             None,
         )
         .await
         {
-            Ok(_) => 0,
+            Ok(session) => session,
             Err(err) => {
                 error!("Error running client: {:?}", err);
-                -1
+                return -1;
             }
-        }
+        };
+
+        GLOBAL_RT.spawn(async move {
+            loop {
+                match session.await {
+                    Ok(err) => error!("Client session ended: {}", err),
+                    Err(err) => {
+                        error!("Client session task failed: {}", err);
+                        return;
+                    }
+                }
+
+                loop {
+                    if cancel_token.is_cancelled() {
+                        return;
+                    }
+
+                    info!("Reconnecting in {:?}", RECONNECT_DELAY);
+                    tokio::select! {
+                        _ = sleep(RECONNECT_DELAY) => {}
+                        _ = cancel_token.cancelled() => return,
+                    }
+
+                    match client::run(
+                        tun_dev.clone(),
+                        host.clone(),
+                        port_opt,
+                        transport_type_opt.clone(),
+                        loopback_relay,
+                        no_encryption,
+                        false,
+                        &authkey_path,
+                        &public_filepath,
+                        &private_filepath,
+                        Some(cancel_token.clone()),
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(next_session) => {
+                            session = next_session;
+                            break;
+                        }
+                        Err(err) => error!("Failed to start session: {:?}", err),
+                    }
+                }
+            }
+        });
+
+        0
     })
 }

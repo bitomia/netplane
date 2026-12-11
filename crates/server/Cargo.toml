@@ -1,7 +1,11 @@
 [package]
-name = "netplane_server"
-version = "0.1.0"
-edition = "2024"
+name = "netplane-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description.workspace = true
+repository.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "netplane-server"
@@ -11,7 +15,7 @@ path = "src/main.rs"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
-netplane_common = { path = "../common" }
+netplane-common = { path = "../common" }
 axum = { version = "0.8.1", features = ["ws"] }
 tracing = "0.1"
 tokio = { version = "1", features = ["full"] }
@@ -39,3 +43,6 @@ dashmap = "6.2.1"
 
 [build-dependencies]
 embed-resource = { version = "3.0.2", optional = true }
+
+[lints]
+workspace = true

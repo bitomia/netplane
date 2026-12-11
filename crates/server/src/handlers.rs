@@ -63,6 +63,7 @@ pub struct ServerStatsResponse {
     pub in_bytes: usize,
     pub out_bytes: usize,
     pub version: String,
+    pub rev: String,
 }
 
 type WebResult<T> = (StatusCode, Result<Json<T>, Json<ServerError>>);
@@ -357,6 +358,7 @@ pub async fn get_server_stats(
             .server_stats
             .out_bytes
             .load(std::sync::atomic::Ordering::Relaxed),
-        version: netplane_common::git_rev_main!(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        rev: netplane_common::git_rev_main!(),
     })
 }

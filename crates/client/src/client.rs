@@ -22,6 +22,8 @@ use crate::fd::PlatformFd;
 use crate::http_client;
 use crate::tundev;
 
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessError(u32);
 
@@ -63,7 +65,9 @@ pub async fn handshake(
 
     let mut socket_buf = [0; 1500];
     loop {
-        let (amt, _) = transport.recv(&mut socket_buf).await?;
+        let (amt, _) = tokio::time::timeout(HANDSHAKE_TIMEOUT, transport.recv(&mut socket_buf))
+            .await
+            .map_err(|_| anyhow!("Handshake timeout"))??;
 
         if let Ok(handshake_rep) = HandshakeRep::deserialize(&socket_buf[..amt]) {
             info!("Successful handshake with relay server {:?}", handshake_rep);

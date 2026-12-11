@@ -39,7 +39,11 @@ fn main() -> Result<()> {
         })
         .unwrap_or(client::LogFormat::Pretty);
     client::init_logger(log_format);
-    info!("Netplane client rev {}", netplane_common::git_rev_main!());
+    info!(
+        "Netplane client v{}-{}",
+        env!("CARGO_PKG_VERSION"),
+        netplane_common::git_rev_main!()
+    );
 
     dotenv().ok();
 
