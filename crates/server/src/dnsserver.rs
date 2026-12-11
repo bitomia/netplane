@@ -6,7 +6,7 @@ use std::thread;
 use tracing::{error, info};
 
 fn u16_from_be(bytes: &[u8]) -> u16 {
-    ((bytes[0] as u16) << 8) | (bytes[1] as u16)
+    (u16::from(bytes[0]) << 8) | u16::from(bytes[1])
 }
 
 fn parse_qname(packet: &[u8], mut pos: usize) -> Option<(String, usize)> {
@@ -34,7 +34,7 @@ fn parse_qname(packet: &[u8], mut pos: usize) -> Option<(String, usize)> {
     Some((labels.join("."), pos))
 }
 
-fn build_response(query: &[u8], answer_ip: Option<String>) -> Option<Vec<u8>> {
+fn build_response(query: &[u8], answer_ip: Option<&str>) -> Option<Vec<u8>> {
     if query.len() < 12 {
         return None;
     }
@@ -81,7 +81,7 @@ fn build_response(query: &[u8], answer_ip: Option<String>) -> Option<Vec<u8>> {
         resp.extend_from_slice(&[0x00, 0x00, 0x00, 0x3C]); // TTL
         resp.extend_from_slice(&[0x00, 0x04]); // RDLENGTH
 
-        let ipv4: Ipv4Addr = answer_ip.as_ref()?.parse().ok()?;
+        let ipv4: Ipv4Addr = answer_ip?.parse().ok()?;
         resp.extend_from_slice(&ipv4.octets());
     }
 
@@ -115,28 +115,29 @@ impl DnsServer {
                         Some((qname, _)) => {
                             let answer_ip = self.db.get_hostname(&qname).await;
                             thread::spawn(move || match answer_ip {
-                                Ok(answer_ip) => match build_response(&packet, answer_ip.clone()) {
-                                    Some(resp) => {
-                                        if let Err(e) = sock.send_to(&resp, src) {
-                                            eprintln!("Failed to send response to {}: {}", src, e);
+                                Ok(answer_ip) => {
+                                    match build_response(&packet, answer_ip.as_deref()) {
+                                        Some(resp) => {
+                                            if let Err(e) = sock.send_to(&resp, src) {
+                                                eprintln!("Failed to send response to {src}: {e}");
+                                            }
+                                        }
+                                        None => {
+                                            eprintln!(
+                                                "Failed to build response for query from {src}"
+                                            );
                                         }
                                     }
-                                    None => {
-                                        eprintln!(
-                                            "Failed to build response for query from {}",
-                                            src
-                                        );
-                                    }
-                                },
+                                }
                                 Err(e) => error!("Error querying DNS entry from database: {}", e),
                             });
                         }
                         None => {
-                            eprintln!("Failed to build response for query from {}", src);
+                            eprintln!("Failed to build response for query from {src}");
                         }
                     }
                 }
-                Err(e) => eprintln!("recv_from failed: {}", e),
+                Err(e) => eprintln!("recv_from failed: {e}"),
             }
         }
     }

@@ -66,4 +66,4 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
       - name: Build client
-        run: cargo build -p netplane_client --verbose
+        run: cargo build -p netplane-client --verbose

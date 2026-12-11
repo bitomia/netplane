@@ -18,7 +18,7 @@ const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 #[allow(dead_code)]
 fn echo_syntax(msg: Option<String>, args: &[String]) {
     if let Some(msg) = msg {
-        print!("{}. ", msg);
+        print!("{msg}. ");
     }
     println!(
         "Use {} [server] [--port=5000] [--tun=device] [--link=link_code|--dynamic-link=dynamic_link_code] [--auth-port=8000] [--transport=udp|websocket] [--loopback-relay] [--no-encryption]",
@@ -32,12 +32,11 @@ fn main() -> Result<()> {
     let log_format = env::args()
         .find_map(|a| a.strip_prefix("--log-format=").map(str::to_string))
         .as_deref()
-        .map(|v| match v {
+        .map_or(client::LogFormat::Pretty, |v| match v {
             "json" => client::LogFormat::Json,
             "logfmt" => client::LogFormat::Logfmt,
             _ => client::LogFormat::Pretty,
-        })
-        .unwrap_or(client::LogFormat::Pretty);
+        });
     client::init_logger(log_format);
     info!(
         "Netplane client v{}-{}",
@@ -72,19 +71,19 @@ fn main() -> Result<()> {
         // Parse optional arguments
         for arg in &args[2..] {
             if arg.starts_with("--dynamic-link") {
-                let parts: Vec<&str> = arg.split("=").collect();
+                let parts: Vec<&str> = arg.split('=').collect();
                 if parts.len() != 2 {
                     return Err(anyhow!("Invalid dynamic-link argument"));
                 }
                 dynamic_link_code = Some(parts[1]);
             } else if arg.starts_with("--link=") {
-                let parts: Vec<&str> = arg.split("=").collect();
+                let parts: Vec<&str> = arg.split('=').collect();
                 if parts.len() != 2 {
                     return Err(anyhow!("Invalid link argument"));
                 }
                 link_code = Some(parts[1]);
             } else if arg.starts_with("--transport=") {
-                transport_type = arg.split('=').nth(1).map(|s| s.to_string());
+                transport_type = arg.split('=').nth(1).map(std::string::ToString::to_string);
             } else if arg.starts_with("--tun=") {
                 tun_dev = arg.split('=').nth(1).unwrap_or("tun0").to_string();
             } else if arg.starts_with("--port=") {
@@ -144,8 +143,7 @@ fn main() -> Result<()> {
                     link_code.as_str(),
                     is_dynamic_link,
                     auth_port,
-                )
-                .await?;
+                )?;
             }
 
             // This flag prevents trying to reconnect at first connection
@@ -188,7 +186,7 @@ fn main() -> Result<()> {
                             return Err(err);
                         }
                     }
-                };
+                }
             }
         })?;
     } else {

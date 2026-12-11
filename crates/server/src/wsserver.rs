@@ -119,7 +119,7 @@ impl WebSocketServer {
                         if let Some(info) = peer_info {
                             let announce = PeerAnnounce::new(PeerEventType::Disconnected, info);
                             if let Ok(serialized) = announce.serialize() {
-                                let all_tx = peers.get_all_tx().await;
+                                let all_tx = peers.get_all_tx();
                                 for peer_tx in all_tx {
                                     let _ = peer_tx.send(bytes::Bytes::from(serialized.clone()));
                                 }
@@ -154,16 +154,14 @@ impl WebSocketServer {
                                     &stats_clone,
                                     &relay,
                                     &buf[..amt],
-                                )
-                                .await
-                                {
+                                ) {
                                     error!("Failed to handle relay packet: {}", e);
                                 }
                             }
                             MessageType::P2PHandshakeInit(init) => {
                                 debug!("P2PHandshakeInit");
                                 if let Err(e) =
-                                    handle_ws_p2p_handshake_init(&peers, &init, &buf[..amt]).await
+                                    handle_ws_p2p_handshake_init(&peers, &init, &buf[..amt])
                                 {
                                     error!("Failed to handle P2P handshake init: {}", e);
                                 }
@@ -171,7 +169,7 @@ impl WebSocketServer {
                             MessageType::P2PHandshakeResp(resp) => {
                                 debug!("P2PHandshakeResp");
                                 if let Err(e) =
-                                    handle_ws_p2p_handshake_resp(&peers, &resp, &buf[..amt]).await
+                                    handle_ws_p2p_handshake_resp(&peers, &resp, &buf[..amt])
                                 {
                                     error!("Failed to handle P2P handshake response: {}", e);
                                 }
@@ -205,19 +203,16 @@ impl WebSocketServer {
                                                 PeerInfo::new(&sdn_client_ip, &client_pub_key);
 
                                             // Update peer state
-                                            peers
-                                                .update(
-                                                    peer_id,
-                                                    sdn_client_ip.clone(),
-                                                    client_pub_key.clone(),
-                                                    PeerState::HandshakeDone,
-                                                )
-                                                .await;
+                                            peers.update(
+                                                peer_id,
+                                                sdn_client_ip.clone(),
+                                                client_pub_key.clone(),
+                                                PeerState::HandshakeDone,
+                                            );
 
                                             // Send current peer list to new peer (excluding self)
                                             let peer_list: Vec<PeerInfo> = peers
                                                 .get_peer_list()
-                                                .await
                                                 .into_iter()
                                                 .filter(|p| p.sdn_ip != sdn_client_ip)
                                                 .collect();
@@ -232,9 +227,12 @@ impl WebSocketServer {
                                                 peer_info,
                                             );
                                             if let Ok(serialized) = announce.serialize() {
-                                                let all_tx = peers.get_all_tx().await;
+                                                let all_tx = peers.get_all_tx();
                                                 for peer_tx in all_tx {
-                                                    if !std::ptr::eq(&peer_tx, &tx) {
+                                                    if !std::ptr::eq(
+                                                        &raw const peer_tx,
+                                                        &raw const tx,
+                                                    ) {
                                                         let _ = peer_tx.send(bytes::Bytes::from(
                                                             serialized.clone(),
                                                         ));
@@ -298,7 +296,7 @@ impl WebSocketServer {
         if let Some(info) = peer_info {
             let announce = PeerAnnounce::new(PeerEventType::Disconnected, info);
             if let Ok(serialized) = announce.serialize() {
-                let all_tx = peers_clone.get_all_tx().await;
+                let all_tx = peers_clone.get_all_tx();
                 for peer_tx in all_tx {
                     let _ = peer_tx.send(bytes::Bytes::from(serialized.clone()));
                 }
@@ -312,7 +310,7 @@ impl WebSocketServer {
     }
 }
 
-async fn handle_ws_relay_packet(
+fn handle_ws_relay_packet(
     peers: &Peers<i32>,
     stats: &Arc<ServerStats>,
     relay: &RelayPacket,
@@ -323,7 +321,7 @@ async fn handle_ws_relay_packet(
     // Multicast/broadcast: fan out to all peers except the sender
     if is_multicast_or_broadcast(&dst_sdn_ip) {
         let src_sdn_ip = Ipv4Addr::from_str(&relay.src_sdn_ip)?;
-        let txs = peers.get_all_tx_except(&src_sdn_ip).await;
+        let txs = peers.get_all_tx_except(src_sdn_ip);
         let data = bytes::Bytes::from(raw_data.to_vec());
         for tx in txs {
             if let Err(e) = tx.send(data.clone()) {
@@ -335,7 +333,7 @@ async fn handle_ws_relay_packet(
         return Ok(());
     }
 
-    if let Some(dst_tx) = peers.find_tx_by_sdn_ip(&dst_sdn_ip).await {
+    if let Some(dst_tx) = peers.find_tx_by_sdn_ip(dst_sdn_ip) {
         if let Err(e) = dst_tx.send(bytes::Bytes::from(raw_data.to_vec())) {
             error!("Failed to relay packet: {}", e);
         } else {
@@ -349,7 +347,7 @@ async fn handle_ws_relay_packet(
 }
 
 /// Handle P2P handshake init - route to responder
-async fn handle_ws_p2p_handshake_init(
+fn handle_ws_p2p_handshake_init(
     peers: &Peers<i32>,
     init: &P2PHandshakeInit,
     raw_data: &[u8],
@@ -361,7 +359,7 @@ async fn handle_ws_p2p_handshake_init(
         init.initiator_sdn_ip, init.responder_sdn_ip
     );
 
-    if let Some(dst_tx) = peers.find_tx_by_sdn_ip(&responder_sdn_ip).await {
+    if let Some(dst_tx) = peers.find_tx_by_sdn_ip(responder_sdn_ip) {
         if let Err(e) = dst_tx.send(bytes::Bytes::from(raw_data.to_vec())) {
             error!("Failed to route P2P handshake init: {}", e);
         }
@@ -376,7 +374,7 @@ async fn handle_ws_p2p_handshake_init(
 }
 
 /// Handle P2P handshake response - route to initiator
-async fn handle_ws_p2p_handshake_resp(
+fn handle_ws_p2p_handshake_resp(
     peers: &Peers<i32>,
     resp: &P2PHandshakeResp,
     raw_data: &[u8],
@@ -388,7 +386,7 @@ async fn handle_ws_p2p_handshake_resp(
         resp.responder_sdn_ip, resp.initiator_sdn_ip
     );
 
-    if let Some(dst_tx) = peers.find_tx_by_sdn_ip(&initiator_sdn_ip).await {
+    if let Some(dst_tx) = peers.find_tx_by_sdn_ip(initiator_sdn_ip) {
         if let Err(e) = dst_tx.send(bytes::Bytes::from(raw_data.to_vec())) {
             error!("Failed to route P2P handshake response: {}", e);
         }

@@ -36,7 +36,7 @@ impl TunDev {
         config.up();
 
         let dev = tun::create_as_async(&config)
-            .map_err(|e| anyhow::anyhow!("Cannot create TUN device: {}", e))?;
+            .map_err(|e| anyhow::anyhow!("Cannot create TUN device: {e}"))?;
         Ok(TunDev { dev })
     }
 
@@ -73,7 +73,7 @@ impl TunDev {
             .raw_handle(raw_fd)
             .mtu(1400);
         let dev = tun::create_as_async(&config)
-            .map_err(|e| anyhow::anyhow!("Cannot create TUN device from FD: {}", e))?;
+            .map_err(|e| anyhow::anyhow!("Cannot create TUN device from FD: {e}"))?;
 
         Ok(TunDev { dev })
     }

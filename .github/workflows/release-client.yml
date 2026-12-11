@@ -28,9 +28,9 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
       - name: Clippy
-        run: cargo clippy -p netplane_client --all-targets -- -D warnings
+        run: cargo clippy -p netplane-client --all-targets -- -D warnings
       - name: Run tests
-        run: cargo test -p netplane_client --verbose
+        run: cargo test -p netplane-client --verbose
 
   build:
     needs: verify
@@ -81,13 +81,13 @@ jobs:
 
     - name: Build client (non-macOS)
       if: matrix.target != 'universal-apple-darwin'
-      run: cargo build --release -p netplane_client --verbose --target ${{ matrix.target }}
+      run: cargo build --release -p netplane-client --verbose --target ${{ matrix.target }}
 
     - name: Build client (macOS universal)
       if: matrix.target == 'universal-apple-darwin'
       run: |
-        cargo build --release -p netplane_client --verbose --target x86_64-apple-darwin
-        cargo build --release -p netplane_client --verbose --target aarch64-apple-darwin
+        cargo build --release -p netplane-client --verbose --target x86_64-apple-darwin
+        cargo build --release -p netplane-client --verbose --target aarch64-apple-darwin
         mkdir -p target/universal-apple-darwin/release
         lipo -create \
           target/x86_64-apple-darwin/release/${{ matrix.binary }} \

@@ -36,7 +36,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
       - name: Clippy
-        run: cargo clippy -p netplane_server --all-targets -- -D warnings
+        run: cargo clippy -p netplane-server --all-targets -- -D warnings
 
   build:
     needs: verify

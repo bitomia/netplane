@@ -37,7 +37,7 @@ pub enum TransportMode {
 }
 
 impl TransportMode {
-    pub fn from_string(mode: String) -> Option<TransportMode> {
+    pub fn from_string(mode: &str) -> Option<TransportMode> {
         match mode.trim().to_lowercase().as_str() {
             "udp" => Some(TransportMode::UDP),
             "ws" | "websocket" => Some(TransportMode::WebSocket),
@@ -72,6 +72,11 @@ pub struct WebSocketTransport {
 }
 
 impl WebSocketTransport {
+    /// Opens a WebSocket connection to `addr`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the connection or the WebSocket handshake fails.
     pub async fn connect(addr: &str) -> Result<Self, TransportError> {
         let (ws_stream, _) = match connect_async(addr).await {
             Ok(val) => val,
@@ -86,6 +91,13 @@ impl WebSocketTransport {
         })
     }
 
+    /// Listens on `addr` and calls `callback` for every accepted WebSocket
+    /// connection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if binding fails or if accepting a connection fails
+    /// with a non-transient error.
     pub async fn bind<F, Fut>(addr: &str, callback: F) -> tokio::io::Result<()>
     where
         F: Fn(WebSocketTransport, SocketAddr) -> Fut + Send + Sync + 'static,
@@ -102,7 +114,7 @@ impl WebSocketTransport {
                         let ws_stream = match accept_async(MaybeTlsStream::Plain(stream)).await {
                             Ok(ws) => ws,
                             Err(e) => {
-                                eprintln!("WebSocket handshake error: {}", e);
+                                eprintln!("WebSocket handshake error: {e}");
                                 return;
                             }
                         };
@@ -123,7 +135,6 @@ impl WebSocketTransport {
                     | std::io::ErrorKind::ConnectionAborted
                     | std::io::ErrorKind::BrokenPipe => {
                         error!("Accept transient error: {}", err);
-                        continue;
                     }
                     _ => {
                         error!("Accept failed: {}", err);
@@ -143,7 +154,7 @@ impl Transport for WebSocketTransport {
             .send(Message::Binary(Bytes::copy_from_slice(buf)))
             .await
         {
-            Ok(_) => Ok(buf.len()),
+            Ok(()) => Ok(buf.len()),
             Err(e) => Err(std::io::Error::other(e.to_string())),
         }
     }
@@ -166,7 +177,7 @@ impl Transport for WebSocketTransport {
                     }
                 }
                 Err(e) => {
-                    eprintln!("Error processing message {}", e);
+                    eprintln!("Error processing message {e}");
                     Err(tokio::io::Error::other("Failed to handle received message"))
                 }
             }
@@ -181,10 +192,19 @@ pub struct UdpTransport {
 }
 
 impl UdpTransport {
+    /// Connects the UDP socket to the first IPv4 address `addr` resolves to.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if connecting the socket fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `addr` cannot be resolved to an IPv4 address.
     pub async fn connect(&self, addr: &str) -> Result<(), TransportError> {
         let mut addr = addr.to_socket_addrs().expect("Invalid server address");
         let addr = addr
-            .find(|addr| addr.is_ipv4())
+            .find(std::net::SocketAddr::is_ipv4)
             .expect("Invalid server address");
 
         match self.socket.connect(addr).await {
@@ -192,11 +212,16 @@ impl UdpTransport {
             Err(err) => {
                 return Err(TransportError::UDP(err));
             }
-        };
+        }
 
         Ok(())
     }
 
+    /// Binds a UDP socket to `addr`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the socket cannot be bound.
     pub async fn bind(addr: &str) -> Result<Self, TransportError> {
         let socket = match tokio::net::UdpSocket::bind(addr).await {
             Ok(val) => val,

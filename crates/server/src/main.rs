@@ -27,7 +27,7 @@ use crate::webserver::WebServer;
 
 fn echo_syntax(msg: Option<String>, args: &[String]) {
     if let Some(msg) = msg {
-        print!("{}. ", msg);
+        print!("{msg}. ");
     }
     println!(
         "Use {} [--migrate] [--create-user=<email>] [--transport=udp|websocket] [--dump=<file>] [--replay=<file> --replay-delay=<seconds>] [--dynamic-clients=<link-key>]",
@@ -47,10 +47,10 @@ fn echo_syntax(msg: Option<String>, args: &[String]) {
     );
 }
 
-fn try_start_dns_server(db: Arc<crate::db::Db>) -> Option<JoinHandle<Result<(), Error>>> {
+fn try_start_dns_server(db: &Arc<crate::db::Db>) -> Option<JoinHandle<Result<(), Error>>> {
     let dns_address: Result<String, _> = std::env::var("DNS_ADDRESS");
     if dns_address.is_ok() {
-        let mut dns_server = DnsServer::new(Arc::clone(&db));
+        let mut dns_server = DnsServer::new(Arc::clone(db));
         let dns_server_task =
             tokio::spawn(async move { dns_server.start(dns_address.unwrap()).await });
 
@@ -61,12 +61,12 @@ fn try_start_dns_server(db: Arc<crate::db::Db>) -> Option<JoinHandle<Result<(), 
 }
 
 fn try_read_from_stdin(buf: &mut String) -> Option<usize> {
-    if !std::io::stdin().is_terminal() {
+    if std::io::stdin().is_terminal() {
+        None
+    } else {
         let size = std::io::stdin().read_to_string(buf).ok()?;
         *buf = buf.trim().to_string();
         Some(size)
-    } else {
-        None
     }
 }
 
@@ -120,7 +120,7 @@ async fn main() -> Result<(), ProcessError> {
 
     let args: Vec<String> = std::env::args().collect();
     let mut transport_mode =
-        TransportMode::from_string(std::env::var("TRANSPORT").unwrap_or("UDP".to_string()))
+        TransportMode::from_string(&std::env::var("TRANSPORT").unwrap_or("UDP".to_string()))
             .expect("Invalid transport mode");
     let mut should_migrate = false;
     let mut create_user_email: Option<String> = None;
@@ -136,9 +136,8 @@ async fn main() -> Result<(), ProcessError> {
         } else if arg.starts_with("--create-user=") {
             create_user_email = Some(arg.split('=').nth(1).unwrap_or("").to_string());
         } else if arg.starts_with("--transport=") {
-            transport_mode =
-                TransportMode::from_string(arg.split('=').nth(1).unwrap_or("UDP").to_string())
-                    .expect("Invalid transport mode");
+            transport_mode = TransportMode::from_string(arg.split('=').nth(1).unwrap_or("UDP"))
+                .expect("Invalid transport mode");
         } else if arg.starts_with("--dump=") {
             dump_file = Some(arg.split('=').nth(1).unwrap_or("").to_string());
         } else if arg.starts_with("--replay=") {
@@ -170,7 +169,7 @@ async fn main() -> Result<(), ProcessError> {
 
         let mut password = String::new();
         if try_read_from_stdin(&mut password).is_none() {
-            password = rpassword::prompt_password(format!("Enter password for {}: ", email))
+            password = rpassword::prompt_password(format!("Enter password for {email}: "))
                 .expect("Failed to read password");
 
             let confirm_password = rpassword::prompt_password("Confirm password: ".to_string())
@@ -199,11 +198,11 @@ async fn main() -> Result<(), ProcessError> {
                     info!("User password updated successfully: {}", email);
                     println!("User password updated successfully:");
                 }
-                println!("Email: {}", email);
+                println!("Email: {email}");
             }
             Err(e) => {
                 info!("Failed to create/update user: {}", e);
-                println!("Failed to create/update user: {}", e);
+                println!("Failed to create/update user: {e}");
                 std::process::exit(1);
             }
         }
@@ -217,12 +216,12 @@ async fn main() -> Result<(), ProcessError> {
     }
 
     if dynamic_clients_key.is_some() {
-        info!("Dynamic linking of clients enabled")
+        info!("Dynamic linking of clients enabled");
     }
 
     let db = Arc::new(db::Db::new().await);
     let server_stats = Arc::new(server::ServerStats::new(transport_mode.clone()));
-    let dns_server = try_start_dns_server(Arc::clone(&db));
+    let dns_server = try_start_dns_server(&db);
 
     let mut stats_interval = tokio::time::interval(tokio::time::Duration::from_millis(5000));
     let stats_server = Arc::clone(&server_stats);

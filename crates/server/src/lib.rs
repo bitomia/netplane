@@ -1,4 +1,3 @@
-use once_cell::sync::Lazy;
 use std::sync::Arc;
 use tokio::runtime::Runtime;
 
@@ -12,8 +11,8 @@ mod trafficlog;
 mod udpserver;
 mod wsserver;
 
-static GLOBAL_RT: Lazy<Runtime> =
-    Lazy::new(|| Runtime::new().expect("Failed to create Tokio runtime"));
+static GLOBAL_RT: std::sync::LazyLock<Runtime> =
+    std::sync::LazyLock::new(|| Runtime::new().expect("Failed to create Tokio runtime"));
 
 #[unsafe(no_mangle)]
 pub extern "C" fn netplane_server_run(transport_mode: TransportMode) {

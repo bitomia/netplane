@@ -45,6 +45,12 @@ pub struct StartParams {
 pub struct ClientState {}
 
 /// Handshake with the relay server
+///
+/// # Errors
+///
+/// Returns an error if the crypto keys cannot be loaded, if sending or
+/// receiving fails, if the server does not answer in time, or if the server
+/// rejects the auth key.
 pub async fn handshake(
     auth_key: String,
     public_filepath: &str,
@@ -57,7 +63,7 @@ pub async fn handshake(
 
     // Load client crypto keys - needed for E2E encryption with other clients
     let (client_pub, _) = try_load_crypto_keys(public_filepath, private_filepath)
-        .map_err(|e| anyhow!("Failed to load crypto keys: {}", e))?;
+        .map_err(|e| anyhow!("Failed to load crypto keys: {e}"))?;
 
     let handshake = HandshakeReq::new_with_crypto(&auth_key, &client_pub, is_dynamic_link);
 
@@ -86,12 +92,18 @@ pub async fn handshake(
                 "Authorization failed: {}",
                 error_response.error_message
             ));
-        } else {
-            error!("Initialization failed. Keep trying");
         }
+        error!("Initialization failed. Keep trying");
     }
 }
 
+/// Connects to the relay server at `control_addr` over the given transport
+/// (`udp` or `websocket`), falling back to the `TRANSPORT` env var and then UDP.
+///
+/// # Errors
+///
+/// Returns an error if the transport type is unsupported or the connection
+/// cannot be established.
 pub async fn create_transport(
     control_addr: &str,
     transport_type: Option<String>,
@@ -104,7 +116,7 @@ pub async fn create_transport(
         "websocket" | "ws" => {
             info!("Starting websocket connection {}", control_addr);
 
-            let control_addr = format!("ws://{}", control_addr);
+            let control_addr = format!("ws://{control_addr}");
             let transport = WebSocketTransport::connect(control_addr.as_str()).await?;
 
             Ok(Box::new(AnyTransport::WebSocket(transport)))
@@ -123,12 +135,18 @@ pub async fn create_transport(
             Ok(Box::new(AnyTransport::Udp(transport)))
         }
         _ => Err(anyhow!(
-            "Unsupported transport type: {}. Use 'websocket' or 'udp'",
-            transport_type
+            "Unsupported transport type: {transport_type}. Use 'websocket' or 'udp'"
         )),
     }
 }
 
+/// Connects to the relay server, performs the handshake and starts the client
+/// on the TUN device `tun_dev`.
+///
+/// # Errors
+///
+/// Returns an error if the auth key cannot be loaded, the transport cannot be
+/// created, the handshake fails, or the TUN device cannot be set up.
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
     tun_dev: String,
@@ -161,7 +179,7 @@ pub async fn run(
         private_filepath
     );
 
-    let auth_key = load_auth_key(authkey_path.to_string())?;
+    let auth_key = load_auth_key(authkey_path)?;
     let control_addr = format!("{}:{}", host, port.unwrap_or(5000));
     let mut transport = create_transport(&control_addr, transport_type).await?;
 
@@ -208,8 +226,14 @@ pub async fn run(
     ))
 }
 
+/// Starts the client on an already-open TUN file descriptor.
+///
+/// # Errors
+///
+/// Returns an error if the crypto keys cannot be loaded, the handshake
+/// parameters are invalid, or the TUN device cannot be set up.
 #[allow(clippy::too_many_arguments)]
-pub async fn run_from_fd(
+pub fn run_from_fd(
     tun_fd: PlatformFd,
     start_params: &StartParams,
     transport: Box<AnyTransport>,
@@ -245,8 +269,13 @@ pub async fn run_from_fd(
 
 /// Run the client against a prebuilt transport and a named TUN device.
 /// It never calls `process::exit`, so it is safe to embed in a host app.
+///
+/// # Errors
+///
+/// Returns an error if the crypto keys cannot be loaded, the handshake
+/// parameters are invalid, or the TUN device cannot be created.
 #[allow(clippy::too_many_arguments)]
-pub async fn run_with_named_tun(
+pub fn run_with_named_tun(
     tun_dev: String,
     start_params: &StartParams,
     transport: Box<AnyTransport>,
@@ -327,7 +356,7 @@ fn update_loop(
                                 &mut client_manager,
                                 &own_sdn_ip,
                                 no_encryption,
-                                &state_tx,
+                                state_tx.as_ref(),
                             ).await;
                         },
                         Err(err) => {
@@ -376,7 +405,7 @@ fn update_loop(
                     }
                 },
 
-                Some(_) = async {
+                Some(()) = async {
                     match &option_token {
                         Some(t) => {
                             let _: () = t.cancelled().await;
@@ -399,7 +428,7 @@ async fn handle_relay_server_message(
     client_manager: &mut ClientManager,
     own_sdn_ip: &Ipv4Addr,
     no_encryption: bool,
-    state_tx: &Option<tokio::sync::watch::Sender<ClientState>>,
+    state_tx: Option<&tokio::sync::watch::Sender<ClientState>>,
 ) {
     match get_message_type(data) {
         MessageType::PeerList(list) => {
@@ -533,20 +562,14 @@ async fn handle_outgoing_packet(
     loopback_relay: bool,
     no_encryption: bool,
 ) {
-    let header = match parse_ipv4_header(packet) {
-        Some(h) => h,
-        None => {
-            warn!("Invalid IPv4 packet from TUN");
-            return;
-        }
+    let Some(header) = parse_ipv4_header(packet) else {
+        warn!("Invalid IPv4 packet from TUN");
+        return;
     };
 
-    let dst_ip = match Ipv4Addr::from_str(&header.dst_ip) {
-        Ok(ip) => ip,
-        Err(_) => {
-            warn!("Invalid destination IP: {}", header.dst_ip);
-            return;
-        }
+    let Ok(dst_ip) = Ipv4Addr::from_str(&header.dst_ip) else {
+        warn!("Invalid destination IP: {}", header.dst_ip);
+        return;
     };
 
     // Handle loopback - direct path unless --loopback-relay is enabled
@@ -652,7 +675,14 @@ async fn handle_outgoing_packet(
     }
 }
 
-pub async fn auth_client(
+/// Registers this client with the server using `link_code`, unless the stored
+/// auth key is already accepted.
+///
+/// # Errors
+///
+/// Returns an error if the auth key file exists but cannot be read, if the
+/// keys cannot be loaded or written, or if the server request fails.
+pub fn auth_client(
     authkey_filepath: &str,
     publickey_filepath: &str,
     privatekey_filepath: &str,
@@ -663,9 +693,9 @@ pub async fn auth_client(
 ) -> Result<()> {
     let port = auth_port.unwrap_or(8000);
 
-    match load_auth_key(authkey_filepath.to_string()) {
+    match load_auth_key(authkey_filepath) {
         Ok(key) => {
-            let auth_url = format!("http://{}:{}/auth", host, port);
+            let auth_url = format!("http://{host}:{port}/auth");
             let res = http_client::http_get(&auth_url, &key)?;
 
             if res.status_code == axum::http::StatusCode::OK {
@@ -681,9 +711,9 @@ pub async fn auth_client(
                 }
             }
         }
-    };
+    }
 
-    let auth_url = format!("http://{}:{}/auth/{}", host, port, link_code);
+    let auth_url = format!("http://{host}:{port}/auth/{link_code}");
 
     let (public_key, _) =
         netplane_common::crypto::try_load_crypto_keys(publickey_filepath, privatekey_filepath)?;
@@ -733,7 +763,7 @@ mod json_fmt {
         ) -> fmt::Result {
             let ts = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, false);
             writer.write_char('{')?;
-            write!(writer, "\"time\":\"{}\"", ts)?;
+            write!(writer, "\"time\":\"{ts}\"")?;
             write!(writer, ",\"level\":\"{}\"", event.metadata().level())?;
 
             let mut visitor = JsonVisitor {
@@ -753,12 +783,12 @@ mod json_fmt {
         result: fmt::Result,
     }
 
-    impl<'a, 'b> tracing::field::Visit for JsonVisitor<'a, 'b> {
+    impl tracing::field::Visit for JsonVisitor<'_, '_> {
         fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn fmt::Debug) {
             if self.result.is_err() {
                 return;
             }
-            let rendered = format!("{:?}", value);
+            let rendered = format!("{value:?}");
             let unquoted = strip_debug_quotes(&rendered).to_string();
             self.result = write_string(self.writer, Self::name_or_msg(field), &unquoted);
         }
@@ -791,7 +821,7 @@ mod json_fmt {
             let v = if value.is_finite() {
                 value.to_string()
             } else {
-                format!("\"{}\"", value)
+                format!("\"{value}\"")
             };
             self.result = write_raw(self.writer, Self::name_or_msg(field), &v);
         }
@@ -808,7 +838,7 @@ mod json_fmt {
         }
     }
 
-    impl<'a, 'b> JsonVisitor<'a, 'b> {
+    impl JsonVisitor<'_, '_> {
         fn name_or_msg(field: &tracing::field::Field) -> &str {
             if field.name() == "message" {
                 "msg"
@@ -904,12 +934,12 @@ mod logfmt {
         result: fmt::Result,
     }
 
-    impl<'a, 'b> tracing::field::Visit for LogfmtVisitor<'a, 'b> {
+    impl tracing::field::Visit for LogfmtVisitor<'_, '_> {
         fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn fmt::Debug) {
             if self.result.is_err() {
                 return;
             }
-            let rendered = format!("{:?}", value);
+            let rendered = format!("{value:?}");
             let unquoted = strip_debug_quotes(&rendered);
             self.result = write_kv(self.writer, field.name(), unquoted);
         }
@@ -937,7 +967,7 @@ mod logfmt {
                 .chars()
                 .any(|c| c == ' ' || c == '"' || c == '=' || c.is_control());
         if needs_quote {
-            write!(writer, " {}=\"", key)?;
+            write!(writer, " {key}=\"")?;
             for c in value.chars() {
                 match c {
                     '"' => writer.write_str("\\\"")?,
@@ -950,7 +980,7 @@ mod logfmt {
             }
             writer.write_char('"')
         } else {
-            write!(writer, " {}={}", key, value)
+            write!(writer, " {key}={value}")
         }
     }
 }

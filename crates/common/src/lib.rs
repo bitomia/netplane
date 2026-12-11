@@ -52,18 +52,33 @@ impl HandshakeReq {
             client_public_key: Some(client_public_key.to_string()),
         }
     }
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
             Err(err) => Err(anyhow!(err)),
         }
     }
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
             Err(err) => Err(anyhow!(err)),
         }
     }
+    /// Returns the length in bytes of the encoded message.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the message cannot be serialized.
     pub fn size(&self) -> Result<usize> {
         Ok(self.serialize()?.len())
     }
@@ -103,18 +118,33 @@ impl HandshakeRep {
             server_public_key: Some(server_public_key.to_string()),
         }
     }
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
             Err(err) => Err(anyhow!(err)),
         }
     }
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
             Err(err) => Err(anyhow!(err)),
         }
     }
+    /// Returns the length in bytes of the encoded message.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the message cannot be serialized.
     pub fn size(&self) -> Result<usize> {
         Ok(self.serialize()?.len())
     }
@@ -133,23 +163,43 @@ impl HandshakeError {
             error_message: error_message.to_string(),
         }
     }
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
             Err(err) => Err(anyhow!(err)),
         }
     }
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
             Err(err) => Err(anyhow!(err)),
         }
     }
+    /// Returns the length in bytes of the encoded message.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the message cannot be serialized.
     pub fn size(&self) -> Result<usize> {
         Ok(self.serialize()?.len())
     }
 }
 
+/// Computes the network address of `ip_str` under `netmask_str`.
+///
+/// # Errors
+///
+/// Returns an error if either argument is not a valid IPv4 address.
 pub fn calculate_network_address(ip_str: &str, netmask_str: &str) -> Result<Ipv4Addr, String> {
     let ip: Ipv4Addr = ip_str.parse().map_err(|_| "Invalid IP address format")?;
     let netmask: Ipv4Addr = netmask_str.parse().map_err(|_| "Invalid netmask format")?;
@@ -185,6 +235,11 @@ impl UDPHeartbeat {
         }
     }
 
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
@@ -192,6 +247,11 @@ impl UDPHeartbeat {
         }
     }
 
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
@@ -199,6 +259,11 @@ impl UDPHeartbeat {
         }
     }
 
+    /// Returns the length in bytes of the encoded message.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the message cannot be serialized.
     pub fn size(&self) -> Result<usize> {
         Ok(self.serialize()?.len())
     }
@@ -218,6 +283,11 @@ impl NoiseHandshakeInit {
         }
     }
 
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
@@ -225,6 +295,11 @@ impl NoiseHandshakeInit {
         }
     }
 
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
@@ -247,6 +322,11 @@ impl NoiseHandshakeResp {
         }
     }
 
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
@@ -254,6 +334,11 @@ impl NoiseHandshakeResp {
         }
     }
 
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
@@ -304,6 +389,11 @@ impl PeerList {
         }
     }
 
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
@@ -311,6 +401,11 @@ impl PeerList {
         }
     }
 
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
@@ -335,6 +430,11 @@ impl PeerAnnounce {
         }
     }
 
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
@@ -342,6 +442,11 @@ impl PeerAnnounce {
         }
     }
 
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
@@ -368,6 +473,11 @@ impl P2PHandshakeInit {
         }
     }
 
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
@@ -375,6 +485,11 @@ impl P2PHandshakeInit {
         }
     }
 
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
@@ -401,6 +516,11 @@ impl P2PHandshakeResp {
         }
     }
 
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
@@ -408,6 +528,11 @@ impl P2PHandshakeResp {
         }
     }
 
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),
@@ -434,6 +559,11 @@ impl RelayPacket {
         }
     }
 
+    /// Encodes the message with bincode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if bincode fails to encode the message.
     pub fn serialize(&self) -> Result<Vec<u8>> {
         match bincode::encode_to_vec(self, config::standard()) {
             Ok(v) => Ok(v),
@@ -441,6 +571,11 @@ impl RelayPacket {
         }
     }
 
+    /// Decodes a message from a bincode-encoded buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `buf` is not a valid bincode encoding of this message.
     pub fn deserialize(buf: &[u8]) -> Result<Self> {
         match bincode::decode_from_slice::<Self, _>(buf, config::standard()) {
             Ok((v, _)) => Ok(v),

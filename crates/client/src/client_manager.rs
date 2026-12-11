@@ -22,14 +22,14 @@ pub struct ClientManager {
     /// Our public key (base64)
     #[allow(dead_code)]
     public_key: String,
-    /// Known peers (SDN IP -> PeerInfo)
+    /// Known peers (SDN IP -> `PeerInfo`)
     known_peers: HashMap<Ipv4Addr, PeerInfo>,
-    /// Established P2P sessions (SDN IP -> NoiseSession) - used for decryption
+    /// Established P2P sessions (SDN IP -> `NoiseSession`) - used for decryption
     sessions: HashMap<Ipv4Addr, NoiseSession>,
     /// Loopback session for encrypting to self (initiator session)
     /// We need separate sessions because Noise is directional
     loopback_session: Option<NoiseSession>,
-    /// Pending handshakes where we are the initiator (SDN IP -> HandshakeState)
+    /// Pending handshakes where we are the initiator (SDN IP -> `HandshakeState`)
     pending_initiator: HashMap<Ipv4Addr, snow::HandshakeState>,
     /// Queued packets waiting for handshake completion (SDN IP -> packets)
     pending_packets: HashMap<Ipv4Addr, Vec<Vec<u8>>>,
@@ -103,22 +103,27 @@ impl ClientManager {
     }
 
     /// Initiate P2P handshake with a peer
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the peer is unknown, its public key is invalid, or
+    /// the Noise handshake message cannot be created.
     pub fn initiate_handshake(&mut self, dst_sdn_ip: &Ipv4Addr) -> Result<P2PHandshakeInit> {
         let peer = self
             .known_peers
             .get(dst_sdn_ip)
-            .ok_or_else(|| anyhow!("Unknown peer: {}", dst_sdn_ip))?;
+            .ok_or_else(|| anyhow!("Unknown peer: {dst_sdn_ip}"))?;
 
         let peer_pub_key = general_purpose::URL_SAFE_NO_PAD
             .decode(&peer.public_key)
-            .map_err(|e| anyhow!("Failed to decode peer public key: {}", e))?;
+            .map_err(|e| anyhow!("Failed to decode peer public key: {e}"))?;
 
         let mut initiator = create_noise_initiator(&self.private_key, &peer_pub_key)?;
 
         let mut buf = [0u8; 1024];
         let len = initiator
             .write_message(&[], &mut buf)
-            .map_err(|e| anyhow!("Failed to write handshake init: {}", e))?;
+            .map_err(|e| anyhow!("Failed to write handshake init: {e}"))?;
 
         self.pending_initiator.insert(*dst_sdn_ip, initiator);
 
@@ -132,18 +137,23 @@ impl ClientManager {
     }
 
     /// Handle incoming P2P handshake init (we are the responder)
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the initiator is unknown or invalid, or if the Noise
+    /// handshake fails.
     pub fn handle_handshake_init(&mut self, init: &P2PHandshakeInit) -> Result<P2PHandshakeResp> {
         let initiator_ip = Ipv4Addr::from_str(&init.initiator_sdn_ip)
-            .map_err(|e| anyhow!("Invalid initiator IP: {}", e))?;
+            .map_err(|e| anyhow!("Invalid initiator IP: {e}"))?;
 
         let peer = self
             .known_peers
             .get(&initiator_ip)
-            .ok_or_else(|| anyhow!("Unknown peer: {}", initiator_ip))?;
+            .ok_or_else(|| anyhow!("Unknown peer: {initiator_ip}"))?;
 
         let peer_pub_key = general_purpose::URL_SAFE_NO_PAD
             .decode(&peer.public_key)
-            .map_err(|e| anyhow!("Failed to decode peer public key: {}", e))?;
+            .map_err(|e| anyhow!("Failed to decode peer public key: {e}"))?;
 
         let mut responder = create_noise_responder(&self.private_key, &peer_pub_key)?;
 
@@ -152,17 +162,17 @@ impl ClientManager {
         // Process init message
         responder
             .read_message(&init.noise_payload, &mut buf)
-            .map_err(|e| anyhow!("Failed to read handshake init: {}", e))?;
+            .map_err(|e| anyhow!("Failed to read handshake init: {e}"))?;
 
         // Create response
         let len = responder
             .write_message(&[], &mut buf)
-            .map_err(|e| anyhow!("Failed to write handshake response: {}", e))?;
+            .map_err(|e| anyhow!("Failed to write handshake response: {e}"))?;
 
         // Convert to transport mode and store session
         let transport_state = responder
             .into_transport_mode()
-            .map_err(|e| anyhow!("Failed to convert to transport mode: {}", e))?;
+            .map_err(|e| anyhow!("Failed to convert to transport mode: {e}"))?;
 
         let session = NoiseSession::new(transport_state);
         self.sessions.insert(initiator_ip, session);
@@ -180,23 +190,28 @@ impl ClientManager {
     }
 
     /// Handle P2P handshake response (we were the initiator)
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no pending handshake with the responder, or
+    /// if the Noise handshake fails.
     pub fn handle_handshake_resp(&mut self, resp: &P2PHandshakeResp) -> Result<()> {
         let responder_ip = Ipv4Addr::from_str(&resp.responder_sdn_ip)
-            .map_err(|e| anyhow!("Invalid responder IP: {}", e))?;
+            .map_err(|e| anyhow!("Invalid responder IP: {e}"))?;
 
         let mut initiator = self
             .pending_initiator
             .remove(&responder_ip)
-            .ok_or_else(|| anyhow!("No pending handshake with {}", responder_ip))?;
+            .ok_or_else(|| anyhow!("No pending handshake with {responder_ip}"))?;
 
         let mut buf = [0u8; 1024];
         initiator
             .read_message(&resp.noise_payload, &mut buf)
-            .map_err(|e| anyhow!("Failed to read handshake response: {}", e))?;
+            .map_err(|e| anyhow!("Failed to read handshake response: {e}"))?;
 
         let transport_state = initiator
             .into_transport_mode()
-            .map_err(|e| anyhow!("Failed to convert to transport mode: {}", e))?;
+            .map_err(|e| anyhow!("Failed to convert to transport mode: {e}"))?;
 
         let session = NoiseSession::new(transport_state);
 
@@ -217,6 +232,10 @@ impl ClientManager {
     }
 
     /// Encrypt data for a specific peer
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no session with `dst` or encryption fails.
     pub async fn encrypt_for(&self, dst: &Ipv4Addr, data: &[u8]) -> Result<Vec<u8>> {
         // For self-loopback, use the initiator session (loopback_session)
         if *dst == self.own_sdn_ip {
@@ -229,17 +248,21 @@ impl ClientManager {
             let session = self
                 .sessions
                 .get(dst)
-                .ok_or_else(|| anyhow!("No session with {}", dst))?;
+                .ok_or_else(|| anyhow!("No session with {dst}"))?;
             session.encrypt(data).await
         }
     }
 
     /// Decrypt data from a specific peer
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no session with `src` or decryption fails.
     pub async fn decrypt_from(&self, src: &Ipv4Addr, data: &[u8]) -> Result<Vec<u8>> {
         let session = self
             .sessions
             .get(src)
-            .ok_or_else(|| anyhow!("No session with {}", src))?;
+            .ok_or_else(|| anyhow!("No session with {src}"))?;
         session.decrypt(data).await
     }
 

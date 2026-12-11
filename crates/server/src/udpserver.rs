@@ -171,7 +171,7 @@ impl UdpServer {
                 SourceAddr::Replay(src) => self.replay(&src, &mut transport, &buf, amt).await?,
                 SourceAddr::Network(src) => {
                     self.network(&src, &mut transport, &buf, amt, self.server.stats.clone())
-                        .await?
+                        .await?;
                 }
             }
         }
@@ -184,7 +184,7 @@ impl UdpServer {
         buf: &[u8; 1500],
         amt: usize,
     ) -> Result<()> {
-        let peers_vec = self.server.peers.to_vec().await;
+        let peers_vec = self.server.peers.to_vec();
         for (dst_peer_addr, dst_peer_sdn_addr) in peers_vec {
             if *src == dst_peer_sdn_addr {
                 transport.send(&buf[..amt], Some(&dst_peer_addr)).await?;
@@ -226,7 +226,6 @@ impl UdpServer {
             .server
             .peers
             .get_peer_list()
-            .await
             .into_iter()
             .filter(|p| Ipv4Addr::from_str(&p.sdn_ip).ok() != Some(Ipv4Addr::UNSPECIFIED))
             .collect();
@@ -321,15 +320,12 @@ impl UdpServer {
                                             PeerInfo::new(&sdn_client_ip, &client_pub_key);
 
                                         // Update peer state
-                                        self.server
-                                            .peers
-                                            .update(
-                                                *src,
-                                                sdn_client_ip.clone(),
-                                                client_pub_key.clone(),
-                                                PeerState::HandshakeDone,
-                                            )
-                                            .await;
+                                        self.server.peers.update(
+                                            *src,
+                                            sdn_client_ip.clone(),
+                                            client_pub_key.clone(),
+                                            PeerState::HandshakeDone,
+                                        );
 
                                         // Send current peer list to new peer
                                         self.send_peer_list(transport, src).await;
@@ -389,7 +385,7 @@ impl UdpServer {
         // Multicast/broadcast: fan out to all peers except the sender
         if is_multicast_or_broadcast(&dst_sdn_ip) {
             let src_sdn_ip = Ipv4Addr::from_str(&relay.src_sdn_ip)?;
-            let addrs = self.server.peers.find_all_addrs_except(&src_sdn_ip).await;
+            let addrs = self.server.peers.find_all_addrs_except(src_sdn_ip);
             for addr in addrs {
                 if let Err(e) = transport.send(raw_data, Some(&addr)).await {
                     error!("Failed to relay multicast packet to {:?}: {}", addr, e);
@@ -401,7 +397,7 @@ impl UdpServer {
         }
 
         // Find destination peer and forward
-        if let Some(dst_addr) = self.server.peers.find_by_sdn_ip(&dst_sdn_ip).await {
+        if let Some(dst_addr) = self.server.peers.find_by_sdn_ip(dst_sdn_ip) {
             if let Err(e) = transport.send(raw_data, Some(&dst_addr)).await {
                 error!("Failed to relay packet to {:?}: {}", dst_addr, e);
             } else {
@@ -428,7 +424,7 @@ impl UdpServer {
             init.initiator_sdn_ip, init.responder_sdn_ip
         );
 
-        if let Some(dst_addr) = self.server.peers.find_by_sdn_ip(&responder_sdn_ip).await {
+        if let Some(dst_addr) = self.server.peers.find_by_sdn_ip(responder_sdn_ip) {
             if let Err(e) = transport.send(raw_data, Some(&dst_addr)).await {
                 error!("Failed to route P2P handshake init: {}", e);
             }
@@ -456,7 +452,7 @@ impl UdpServer {
             resp.responder_sdn_ip, resp.initiator_sdn_ip
         );
 
-        if let Some(dst_addr) = self.server.peers.find_by_sdn_ip(&initiator_sdn_ip).await {
+        if let Some(dst_addr) = self.server.peers.find_by_sdn_ip(initiator_sdn_ip) {
             if let Err(e) = transport.send(raw_data, Some(&dst_addr)).await {
                 error!("Failed to route P2P handshake response: {}", e);
             }

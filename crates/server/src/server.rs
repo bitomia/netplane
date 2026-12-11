@@ -76,7 +76,7 @@ impl<PeerKey> Server<PeerKey> {
         db: &db::Db,
         client_addr: std::net::IpAddr,
     ) -> HandshakeResult {
-        match netplane_common::crypto::verify_signed_key(handshake_req.auth_key) {
+        match netplane_common::crypto::verify_signed_key(&handshake_req.auth_key) {
             Ok(auth_client) => {
                 if let Ok(client) = db.get_client(&auth_client.client_id).await {
                     info!("Client verified {} {}", client_addr, client.sdn_client_ip);
@@ -108,8 +108,7 @@ impl<PeerKey> Server<PeerKey> {
                     client_addr, error
                 );
                 HandshakeResult::Error(HandshakeError::new(&format!(
-                    "Authorization failed: {}",
-                    error
+                    "Authorization failed: {error}"
                 )))
             }
         }
@@ -135,7 +134,7 @@ pub fn run(
             .start()
             .await
             .map_err(anyhow::Error::from),
-            _ => {
+            TransportMode::UDP => {
                 UdpServer::new(
                     Arc::clone(&db),
                     Arc::clone(&server_stats),

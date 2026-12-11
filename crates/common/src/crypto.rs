@@ -16,13 +16,24 @@ pub struct AuthData {
     pub client_id: String,
 }
 
-pub fn load_auth_key(authkey_path: String) -> Result<String> {
-    let key = std::fs::read_to_string(authkey_path.as_str()).map_err(|err| {
-        std::io::Error::new(err.kind(), format!("Opening auth.key file failed: {}", err))
+/// Reads the auth key stored at `authkey_path`.
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be read.
+pub fn load_auth_key(authkey_path: &str) -> Result<String> {
+    let key = std::fs::read_to_string(authkey_path).map_err(|err| {
+        std::io::Error::new(err.kind(), format!("Opening auth.key file failed: {err}"))
     })?;
     Ok(key)
 }
 
+/// Generates a Noise keypair and writes it, base64-encoded, to the given paths.
+///
+/// # Errors
+///
+/// Returns an error if either key file already exists, if the keypair cannot
+/// be generated, or if writing a file fails.
 pub fn try_generate_crypto_keys(
     public_filepath: &str,
     private_filepath: &str,
@@ -34,17 +45,11 @@ pub fn try_generate_crypto_keys(
         ));
     }
 
-    let parsed_pattern = match NOISE_PARAMS.parse() {
-        Ok(value) => value,
-        Err(_) => {
-            return Err(Error::other("Error parsing pattern"));
-        }
+    let Ok(parsed_pattern) = NOISE_PARAMS.parse() else {
+        return Err(Error::other("Error parsing pattern"));
     };
-    let keypair = match snow::Builder::new(parsed_pattern).generate_keypair() {
-        Ok(value) => value,
-        Err(_) => {
-            return Err(Error::other("Error generating keypair"));
-        }
+    let Ok(keypair) = snow::Builder::new(parsed_pattern).generate_keypair() else {
+        return Err(Error::other("Error generating keypair"));
     };
 
     let public_b64 = general_purpose::URL_SAFE_NO_PAD.encode(keypair.public);
@@ -56,6 +61,11 @@ pub fn try_generate_crypto_keys(
     Ok(())
 }
 
+/// Reads the base64-encoded public and private keys from the given paths.
+///
+/// # Errors
+///
+/// Returns an error if either file cannot be read.
 pub fn try_load_crypto_keys(
     public_filepath: &str,
     private_filepath: &str,
@@ -66,6 +76,12 @@ pub fn try_load_crypto_keys(
     Ok((pub_b64, priv_b64))
 }
 
+/// Signs `key` with HMAC-SHA256 using the `AUTH_SECRET` environment variable
+/// and returns `<key_b64>.<signature_b64>`.
+///
+/// # Panics
+///
+/// Panics if `AUTH_SECRET` is not set.
 pub fn sign_key(key: &[u8]) -> String {
     let secret_key = std::env::var("AUTH_SECRET").expect("AUTH_SECRET env var not found");
 
@@ -76,11 +92,21 @@ pub fn sign_key(key: &[u8]) -> String {
     let signature = mac.finalize().into_bytes();
     let signature_b64 = general_purpose::URL_SAFE_NO_PAD.encode(signature);
     let key_b64 = general_purpose::URL_SAFE_NO_PAD.encode(key);
-    format!("{}.{}", key_b64, signature_b64)
+    format!("{key_b64}.{signature_b64}")
 }
 
-pub fn verify_signed_key(signed_key: String) -> Result<AuthData> {
-    let parts: Vec<&str> = signed_key.split(".").collect();
+/// Verifies a key produced by [`sign_key`] and returns the auth data it carries.
+///
+/// # Errors
+///
+/// Returns an error if the key is malformed, the signature does not match, or
+/// the payload is not valid [`AuthData`].
+///
+/// # Panics
+///
+/// Panics if `AUTH_SECRET` is not set.
+pub fn verify_signed_key(signed_key: &str) -> Result<AuthData> {
+    let parts: Vec<&str> = signed_key.split('.').collect();
     if parts.len() != 2 {
         return Err(anyhow!("Malformed key"));
     }
@@ -89,23 +115,23 @@ pub fn verify_signed_key(signed_key: String) -> Result<AuthData> {
 
     let mut mac =
         HmacSha256::new_from_slice(secret_key.as_bytes()).expect("HMAC can take key of any size");
-    mac.update(
-        general_purpose::URL_SAFE_NO_PAD
-            .decode(parts[0])
-            .unwrap()
-            .as_slice(),
-    );
+    let key = general_purpose::URL_SAFE_NO_PAD.decode(parts[0])?;
+    mac.update(key.as_slice());
 
     match mac.verify_slice(&signature[..]) {
-        Ok(_) => {
-            let key_b64 = general_purpose::URL_SAFE_NO_PAD.decode(parts[0])?;
-            let auth_data = serde_json::from_slice::<AuthData>(key_b64.as_slice())?;
+        Ok(()) => {
+            let auth_data = serde_json::from_slice::<AuthData>(key.as_slice())?;
             Ok(auth_data)
         }
         Err(err) => Err(anyhow!(err)),
     }
 }
 
+/// Checks that the environment variables the crypto helpers need are set.
+///
+/// # Panics
+///
+/// Panics if `AUTH_SECRET` is not set.
 pub fn check_env() {
     std::env::var("AUTH_SECRET").expect("AUTH_SECRET env var not found");
 }
@@ -172,6 +198,8 @@ mod tests {
 
     #[test]
     fn test_sign_key() {
+        // SAFETY: no other test reads or writes the environment concurrently
+        // with this one; `AUTH_SECRET` is only touched here.
         unsafe {
             std::env::set_var("AUTH_SECRET", "secret_key");
         }
@@ -182,7 +210,7 @@ mod tests {
 
         assert!(!signed_key.is_empty(), "empty signed key");
         assert!(
-            verify_signed_key(signed_key).is_ok(),
+            verify_signed_key(&signed_key).is_ok(),
             "verify signed key failed"
         );
     }

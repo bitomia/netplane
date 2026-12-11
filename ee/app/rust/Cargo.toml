@@ -11,8 +11,8 @@ crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
 flutter_rust_bridge = "=2.12.0"
-netplane_client = { path = "../../../crates/client" }
-netplane_common = { path = "../../../crates/common" }
+netplane-client = { path = "../../../crates/client" }
+netplane-common = { path = "../../../crates/common" }
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
 once_cell = "1"

@@ -1,5 +1,6 @@
 use anyhow::Result;
 use chrono::Utc;
+use std::fmt::Write as _;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::sync::Arc;
@@ -53,13 +54,12 @@ impl TrafficLogger {
         let timestamp = Utc::now().to_rfc3339();
         let mut file = self.file.lock().await;
 
-        let hex_data: String = data
-            .iter()
-            .map(|b| format!("{:02x}", b))
-            .collect::<Vec<String>>()
-            .join("");
+        let hex_data = data.iter().fold(String::new(), |mut acc, b| {
+            let _ = write!(acc, "{b:02x}");
+            acc
+        });
 
-        let log_entry = format!("{} {} {}\n", timestamp, sdn_addr, hex_data);
+        let log_entry = format!("{timestamp} {sdn_addr} {hex_data}\n");
 
         let _ = file.write_all(log_entry.as_bytes());
         let _ = file.flush();

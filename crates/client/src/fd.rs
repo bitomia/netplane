@@ -15,10 +15,12 @@ pub enum PlatformFd {
     Windows(RawHandle),
 }
 
+// SAFETY: `PlatformFd` only carries the raw fd/handle value. It owns nothing
+// and the OS handle has no thread affinity, so moving it between threads is sound.
 unsafe impl Send for PlatformFd {}
 
 impl PlatformFd {
-    /// Create a new PlatformFd from a platform-specific raw file descriptor
+    /// Create a new `PlatformFd` from a platform-specific raw file descriptor
     #[cfg(unix)]
     pub fn from_raw_fd(fd: RawFd) -> Self {
         PlatformFd::Unix(fd)
@@ -32,17 +34,17 @@ impl PlatformFd {
 
     /// Get the raw file descriptor on Unix platforms
     #[cfg(unix)]
-    pub fn as_raw_fd(&self) -> RawFd {
+    pub fn as_raw_fd(self) -> RawFd {
         match self {
-            PlatformFd::Unix(fd) => *fd,
+            PlatformFd::Unix(fd) => fd,
         }
     }
 
     /// Get the raw handle on Windows platforms
     #[cfg(windows)]
-    pub fn as_raw_handle(&self) -> RawHandle {
+    pub fn as_raw_handle(self) -> RawHandle {
         match self {
-            PlatformFd::Windows(handle) => *handle,
+            PlatformFd::Windows(handle) => handle,
         }
     }
 }

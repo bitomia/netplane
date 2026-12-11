@@ -1,4 +1,3 @@
-use once_cell::sync::Lazy;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
 use std::sync::Mutex;
@@ -19,11 +18,11 @@ mod tundev;
 use crate::fd::PlatformFd;
 pub use netplane_common::crypto::try_generate_crypto_keys;
 
-static GLOBAL_RT: Lazy<Runtime> =
-    Lazy::new(|| Runtime::new().expect("Failed to create Tokio runtime"));
+static GLOBAL_RT: std::sync::LazyLock<Runtime> =
+    std::sync::LazyLock::new(|| Runtime::new().expect("Failed to create Tokio runtime"));
 
-static CANCEL_TOKEN: Lazy<Mutex<CancellationToken>> =
-    Lazy::new(|| Mutex::new(CancellationToken::new()));
+static CANCEL_TOKEN: std::sync::LazyLock<Mutex<CancellationToken>> =
+    std::sync::LazyLock::new(|| Mutex::new(CancellationToken::new()));
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 
@@ -34,6 +33,8 @@ async fn do_handshake(
     transport: *mut std::ffi::c_void,
     result: *mut HandshakeResult,
 ) -> i32 {
+    // SAFETY: the caller guarantees `authkey_path` is a valid, NUL-terminated C string
+    // that outlives this call.
     let authkey_path = unsafe {
         match CStr::from_ptr(authkey_path).to_str() {
             Ok(s) => s.to_string(),
@@ -43,7 +44,7 @@ async fn do_handshake(
             }
         }
     };
-    let auth_key = match load_auth_key(authkey_path) {
+    let auth_key = match load_auth_key(&authkey_path) {
         Ok(auth_key) => auth_key,
         Err(err) => {
             error!("Error: {:?}", err);
@@ -51,6 +52,8 @@ async fn do_handshake(
         }
     };
 
+    // SAFETY: the caller guarantees `public_filepath` is a valid, NUL-terminated C string
+    // that outlives this call.
     let public_filepath = unsafe {
         match CStr::from_ptr(public_filepath).to_str() {
             Ok(s) => s,
@@ -61,6 +64,8 @@ async fn do_handshake(
         }
     };
 
+    // SAFETY: the caller guarantees `private_filepath` is a valid, NUL-terminated C string
+    // that outlives this call.
     let private_filepath = unsafe {
         match CStr::from_ptr(private_filepath).to_str() {
             Ok(s) => s,
@@ -71,7 +76,9 @@ async fn do_handshake(
         }
     };
 
-    let transport_ref = unsafe { &mut *(transport as *mut AnyTransport) };
+    // SAFETY: `transport` was returned by `netplane_create_transport`, so it points to a live
+    // `AnyTransport`, and the caller does not use it elsewhere during the handshake.
+    let transport_ref = unsafe { &mut *transport.cast::<AnyTransport>() };
 
     let (start_params, _noise_session) = match client::handshake(
         auth_key,
@@ -102,6 +109,8 @@ async fn do_handshake(
         Ok(s) => s.into_raw(),
         Err(err) => {
             error!("Error converting destination: {:?}", err);
+            // SAFETY: `netmask_cstr` came from `CString::into_raw` above and has not been
+            // handed out, so it is reclaimed exactly once.
             unsafe {
                 let _ = CString::from_raw(netmask_cstr);
             }
@@ -113,6 +122,8 @@ async fn do_handshake(
         Ok(s) => s.into_raw(),
         Err(err) => {
             error!("Error converting ip_addr: {:?}", err);
+            // SAFETY: both pointers came from `CString::into_raw` above and have not been
+            // handed out, so each is reclaimed exactly once.
             unsafe {
                 let _ = CString::from_raw(netmask_cstr);
                 let _ = CString::from_raw(destination_cstr);
@@ -121,6 +132,7 @@ async fn do_handshake(
         }
     };
 
+    // SAFETY: the caller guarantees `result` points to a writable `HandshakeResult`.
     unsafe {
         (*result).netmask = netmask_cstr;
         (*result).destination = destination_cstr;
@@ -164,6 +176,8 @@ pub unsafe extern "C" fn netplane_client_auth(
     auth_port: u16,
 ) -> i32 {
     GLOBAL_RT.block_on(async {
+        // SAFETY: the caller guarantees `host` is a valid, NUL-terminated C string
+        // that outlives this call.
         let host = unsafe {
             match CStr::from_ptr(host).to_str() {
                 Ok(s) => s,
@@ -174,6 +188,8 @@ pub unsafe extern "C" fn netplane_client_auth(
             }
         };
 
+        // SAFETY: the caller guarantees `link_code` is a valid, NUL-terminated C string
+        // that outlives this call.
         let link_code = unsafe {
             match CStr::from_ptr(link_code).to_str() {
                 Ok(s) => s,
@@ -184,6 +200,8 @@ pub unsafe extern "C" fn netplane_client_auth(
             }
         };
 
+        // SAFETY: the caller guarantees `authkey_path` is a valid, NUL-terminated C string
+        // that outlives this call.
         let authkey_path = unsafe {
             match CStr::from_ptr(authkey_path).to_str() {
                 Ok(s) => s,
@@ -194,6 +212,8 @@ pub unsafe extern "C" fn netplane_client_auth(
             }
         };
 
+        // SAFETY: the caller guarantees `publickey_path` is a valid, NUL-terminated C string
+        // that outlives this call.
         let publickey_path = unsafe {
             match CStr::from_ptr(publickey_path).to_str() {
                 Ok(s) => s,
@@ -204,6 +224,8 @@ pub unsafe extern "C" fn netplane_client_auth(
             }
         };
 
+        // SAFETY: the caller guarantees `privatekey_path` is a valid, NUL-terminated C string
+        // that outlives this call.
         let privatekey_path = unsafe {
             match CStr::from_ptr(privatekey_path).to_str() {
                 Ok(s) => s,
@@ -228,10 +250,8 @@ pub unsafe extern "C" fn netplane_client_auth(
             link_code,
             false,
             auth_port_opt,
-        )
-        .await
-        {
-            Ok(_) => 0,
+        ) {
+            Ok(()) => 0,
             Err(err) => {
                 error!("Error: {:?}", err);
                 -1
@@ -247,6 +267,8 @@ pub unsafe extern "C" fn netplane_client_auth(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn netplane_client_free_auth(ptr: *mut c_char) {
     if !ptr.is_null() {
+        // SAFETY: `ptr` is non-null and, per the caller contract, came from `CString::into_raw`
+        // in this library and has not been freed.
         unsafe {
             let _ = CString::from_raw(ptr);
         }
@@ -262,6 +284,8 @@ pub unsafe extern "C" fn netplane_try_generate_crypto_keys(
     public_filepath: *const c_char,
     private_filepath: *const c_char,
 ) -> i32 {
+    // SAFETY: the caller guarantees `public_filepath` is a valid, NUL-terminated C string
+    // that outlives this call.
     let public_filepath = unsafe {
         match CStr::from_ptr(public_filepath).to_str() {
             Ok(s) => s,
@@ -272,6 +296,8 @@ pub unsafe extern "C" fn netplane_try_generate_crypto_keys(
         }
     };
 
+    // SAFETY: the caller guarantees `private_filepath` is a valid, NUL-terminated C string
+    // that outlives this call.
     let private_filepath = unsafe {
         match CStr::from_ptr(private_filepath).to_str() {
             Ok(s) => s,
@@ -283,7 +309,7 @@ pub unsafe extern "C" fn netplane_try_generate_crypto_keys(
     };
 
     match try_generate_crypto_keys(public_filepath, private_filepath) {
-        Ok(_) => 0,
+        Ok(()) => 0,
         Err(err) => {
             error!("Error: {:?}", err);
             -1
@@ -302,7 +328,7 @@ pub extern "C" fn netplane_client_handshake(
     GLOBAL_RT.block_on(async {
         tokio::select! {
             ret = do_handshake(authkey_path, public_filepath, private_filepath, transport, result) => ret,
-            _ = sleep(Duration::from_secs(10)) => {
+            () = sleep(Duration::from_secs(10)) => {
                 error!("Handshake timeout");
                 -100
             }
@@ -320,6 +346,9 @@ pub unsafe extern "C" fn netplane_client_free_handshake(result: *mut HandshakeRe
         return;
     }
 
+    // SAFETY: `result` is non-null and, per the caller contract, was filled by
+    // `netplane_client_handshake`; each field is either null or from `CString::into_raw`, and
+    // is nulled after being freed, so nothing is freed twice.
     unsafe {
         let result = &mut *result;
 
@@ -349,6 +378,8 @@ pub unsafe extern "C" fn netplane_create_transport(
     transport_type: *const c_char,
 ) -> *mut std::ffi::c_void {
     GLOBAL_RT.block_on(async {
+        // SAFETY: the caller guarantees `server_addr` is a valid, NUL-terminated C string
+        // that outlives this call.
         let control_addr = unsafe {
             match CStr::from_ptr(server_addr).to_str() {
                 Ok(s) => s.to_string(),
@@ -358,11 +389,13 @@ pub unsafe extern "C" fn netplane_create_transport(
                 }
             }
         };
-        let control_addr = format!("{}:{}", control_addr, server_port);
+        let control_addr = format!("{control_addr}:{server_port}");
 
         let transport_type_opt = if transport_type.is_null() {
             None
         } else {
+            // SAFETY: the caller guarantees `transport_type` is a valid, NUL-terminated C string
+            // that outlives this call.
             unsafe {
                 match CStr::from_ptr(transport_type).to_str() {
                     Ok(s) => Some(s.to_string()),
@@ -375,7 +408,7 @@ pub unsafe extern "C" fn netplane_create_transport(
         };
 
         match client::create_transport(&control_addr, transport_type_opt).await {
-            Ok(transport) => Box::into_raw(transport) as *mut std::ffi::c_void,
+            Ok(transport) => Box::into_raw(transport).cast::<std::ffi::c_void>(),
             Err(err) => {
                 error!("Error creating transport: {:?}", err);
                 std::ptr::null_mut()
@@ -387,8 +420,10 @@ pub unsafe extern "C" fn netplane_create_transport(
 #[unsafe(no_mangle)]
 pub extern "C" fn netplane_free_transport(transport: *mut std::ffi::c_void) {
     if !transport.is_null() {
+        // SAFETY: `transport` is non-null and, per the caller contract, came from
+        // `Box::into_raw` in `netplane_create_transport` and has not been freed.
         unsafe {
-            let _ = Box::from_raw(transport as *mut AnyTransport);
+            let _ = Box::from_raw(transport.cast::<AnyTransport>());
         }
     }
 }
@@ -403,6 +438,10 @@ fn reset_cancel_token() {
 /// `transport` and `handshake` must be valid pointers previously returned by
 /// this library, and the string pointers must be valid, non-null,
 /// NUL-terminated C strings that remain valid for the duration of the call.
+///
+/// # Panics
+///
+/// Panics if the global cancel-token mutex is poisoned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn netplane_client_run_fd(
     tun_fd: c_int,
@@ -419,6 +458,8 @@ pub unsafe extern "C" fn netplane_client_run_fd(
     };
 
     let handshake_result = {
+        // SAFETY: the caller guarantees `handshake` points to a `HandshakeResult` from
+        // `netplane_client_handshake`, whose `netmask` is a valid NUL-terminated C string.
         let netmask = unsafe {
             match CStr::from_ptr((*handshake).netmask).to_str() {
                 Ok(s) => s.to_string(),
@@ -428,6 +469,8 @@ pub unsafe extern "C" fn netplane_client_run_fd(
                 }
             }
         };
+        // SAFETY: the caller guarantees `handshake` points to a `HandshakeResult` from
+        // `netplane_client_handshake`, whose `destination` is a valid NUL-terminated C string.
         let destination = unsafe {
             match CStr::from_ptr((*handshake).destination).to_str() {
                 Ok(s) => s.to_string(),
@@ -437,6 +480,8 @@ pub unsafe extern "C" fn netplane_client_run_fd(
                 }
             }
         };
+        // SAFETY: the caller guarantees `handshake` points to a `HandshakeResult` from
+        // `netplane_client_handshake`, whose `ip_addr` is a valid NUL-terminated C string.
         let ip_addr = unsafe {
             match CStr::from_ptr((*handshake).ip_addr).to_str() {
                 Ok(s) => s.to_string(),
@@ -457,13 +502,18 @@ pub unsafe extern "C" fn netplane_client_run_fd(
         return -4;
     }
 
-    let transport_ptr = unsafe { Box::from_raw(transport as *mut AnyTransport) };
+    // SAFETY: `transport` is non-null and came from `Box::into_raw` in
+    // `netplane_create_transport`; ownership moves here and the caller must not use or free it
+    // afterwards.
+    let transport_ptr = unsafe { Box::from_raw(transport.cast::<AnyTransport>()) };
 
     // Own these before spawning: the incoming pointers are backed by the
     // caller's buffers (e.g. Swift `withCString`), which are freed as soon as
     // this function returns — but the spawned task outlives that return. A
     // borrowed `&str` here would dangle and read freed memory (observed as
     // "file name contained an unexpected NUL byte" when opening the key files).
+    // SAFETY: the caller guarantees `public_filepath` is a valid, NUL-terminated C string
+    // that outlives this call.
     let public_filepath = unsafe {
         match CStr::from_ptr(public_filepath).to_str() {
             Ok(s) => s.to_string(),
@@ -474,6 +524,8 @@ pub unsafe extern "C" fn netplane_client_run_fd(
         }
     };
 
+    // SAFETY: the caller guarantees `private_filepath` is a valid, NUL-terminated C string
+    // that outlives this call.
     let private_filepath = unsafe {
         match CStr::from_ptr(private_filepath).to_str() {
             Ok(s) => s.to_string(),
@@ -492,7 +544,7 @@ pub unsafe extern "C" fn netplane_client_run_fd(
         let platform_fd = PlatformFd::from_raw_handle(tun_fd as _);
 
         tokio::select! {
-            retval = client::run_from_fd(platform_fd, &handshake_result, transport_ptr, loopback_relay, no_encryption, &public_filepath, &private_filepath, None) => {
+            retval = async { client::run_from_fd(platform_fd, &handshake_result, transport_ptr, loopback_relay, no_encryption, &public_filepath, &private_filepath, None) } => {
                     reset_cancel_token();
                 match retval {
                     Ok(_) => 0,
@@ -502,7 +554,7 @@ pub unsafe extern "C" fn netplane_client_run_fd(
                     }
                 }
             },
-            _ = cancel_token.cancelled() => {
+            () = cancel_token.cancelled() => {
                 info!("Client stopped");
                 reset_cancel_token();
                 1
@@ -512,6 +564,11 @@ pub unsafe extern "C" fn netplane_client_run_fd(
     0
 }
 
+/// Cancels the session started by `netplane_client_run_fd`.
+///
+/// # Panics
+///
+/// Panics if the global cancel-token mutex is poisoned.
 #[unsafe(no_mangle)]
 pub extern "C" fn netplane_client_stop() {
     info!("Stopping netplane");
@@ -543,13 +600,17 @@ pub unsafe extern "C" fn netplane_client_run(
 
     // Return the token pointer to the caller if requested
     if !cancel_token_out.is_null() {
+        // SAFETY: `cancel_token_out` is non-null and the caller guarantees it points to
+        // writable storage for one pointer.
         unsafe {
             *cancel_token_out =
-                Box::into_raw(Box::new(cancel_token_clone)) as *mut std::ffi::c_void;
+                Box::into_raw(Box::new(cancel_token_clone)).cast::<std::ffi::c_void>();
         }
     }
 
     GLOBAL_RT.block_on(async {
+        // SAFETY: the caller guarantees `tun_dev` is a valid, NUL-terminated C string
+        // that outlives this call.
         let tun_dev = unsafe {
             match CStr::from_ptr(tun_dev).to_str() {
                 Ok(s) => s.to_string(),
@@ -560,6 +621,8 @@ pub unsafe extern "C" fn netplane_client_run(
             }
         };
 
+        // SAFETY: the caller guarantees `host` is a valid, NUL-terminated C string
+        // that outlives this call.
         let host = unsafe {
             match CStr::from_ptr(host).to_str() {
                 Ok(s) => s.to_string(),
@@ -575,6 +638,8 @@ pub unsafe extern "C" fn netplane_client_run(
         let transport_type_opt = if transport_type.is_null() {
             None
         } else {
+            // SAFETY: the caller guarantees `transport_type` is a valid, NUL-terminated C string
+            // that outlives this call.
             unsafe {
                 match CStr::from_ptr(transport_type).to_str() {
                     Ok(s) => Some(s.to_string()),
@@ -586,6 +651,8 @@ pub unsafe extern "C" fn netplane_client_run(
             }
         };
 
+        // SAFETY: the caller guarantees `authkey_path` is a valid, NUL-terminated C string
+        // that outlives this call.
         let authkey_path = unsafe {
             match CStr::from_ptr(authkey_path).to_str() {
                 Ok(s) => s,
@@ -596,6 +663,8 @@ pub unsafe extern "C" fn netplane_client_run(
             }
         };
 
+        // SAFETY: the caller guarantees `public_filepath` is a valid, NUL-terminated C string
+        // that outlives this call.
         let public_filepath = unsafe {
             match CStr::from_ptr(public_filepath).to_str() {
                 Ok(s) => s,
@@ -606,6 +675,8 @@ pub unsafe extern "C" fn netplane_client_run(
             }
         };
 
+        // SAFETY: the caller guarantees `private_filepath` is a valid, NUL-terminated C string
+        // that outlives this call.
         let private_filepath = unsafe {
             match CStr::from_ptr(private_filepath).to_str() {
                 Ok(s) => s,
@@ -656,8 +727,8 @@ pub unsafe extern "C" fn netplane_client_run(
 
                     info!("Reconnecting in {:?}", RECONNECT_DELAY);
                     tokio::select! {
-                        _ = sleep(RECONNECT_DELAY) => {}
-                        _ = cancel_token.cancelled() => return,
+                        () = sleep(RECONNECT_DELAY) => {}
+                        () = cancel_token.cancelled() => return,
                     }
 
                     match client::run(
@@ -668,9 +739,9 @@ pub unsafe extern "C" fn netplane_client_run(
                         loopback_relay,
                         no_encryption,
                         false,
-                        &authkey_path,
-                        &public_filepath,
-                        &private_filepath,
+                        authkey_path,
+                        public_filepath,
+                        private_filepath,
                         Some(cancel_token.clone()),
                         None,
                     )

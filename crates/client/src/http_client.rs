@@ -7,7 +7,7 @@ use std::net::TcpStream;
 const HTTP_PROTO: &str = "http://";
 const HTTPS_PROTO: &str = "https://";
 
-fn parse_url(url: String) -> Result<(String, String)> {
+fn parse_url(url: &str) -> Result<(String, String)> {
     let is_https = match url.find(HTTPS_PROTO) {
         Some(p) => p == 0,
         _ => false,
@@ -25,14 +25,13 @@ fn parse_url(url: String) -> Result<(String, String)> {
     } else {
         url.split_at(HTTPS_PROTO.len()).1
     };
-    let url_path = match url_path.split_once("/") {
-        Some(p) => p,
-        _ => return Err(anyhow!("Invalid URL. Cannot split path")),
+    let Some(url_path) = url_path.split_once('/') else {
+        return Err(anyhow!("Invalid URL. Cannot split path"));
     };
     let host = url_path.0;
     let path = format!("/{}", url_path.1);
 
-    Ok((host.to_string(), path.to_string()))
+    Ok((host.to_string(), path.clone()))
 }
 
 pub struct Response {
@@ -41,7 +40,7 @@ pub struct Response {
 }
 
 pub fn http_post_json<T: Serialize>(url: &str, json: &T) -> Result<Response> {
-    let (host, path) = parse_url(url.to_string())?;
+    let (host, path) = parse_url(url)?;
 
     let mut stream = TcpStream::connect(host.clone())?;
     let payload = serde_json::to_string(json)?;
@@ -67,7 +66,7 @@ pub fn http_post_json<T: Serialize>(url: &str, json: &T) -> Result<Response> {
 
     let mut lines = response.lines();
     let http_status = lines.next().ok_or_else(|| anyhow!("Invalid status code"))?;
-    let mut http_status = http_status.split(" ");
+    let mut http_status = http_status.split(' ');
     http_status
         .next()
         .ok_or_else(|| anyhow!("Invalid status code"))?;
@@ -89,7 +88,7 @@ pub fn http_post_json<T: Serialize>(url: &str, json: &T) -> Result<Response> {
 }
 
 pub fn http_get(url: &str, key: &str) -> Result<Response> {
-    let (host, path) = parse_url(url.to_string())?;
+    let (host, path) = parse_url(url)?;
 
     let mut stream = TcpStream::connect(host.clone())?;
     let request = format!(
@@ -112,7 +111,7 @@ pub fn http_get(url: &str, key: &str) -> Result<Response> {
 
     let mut lines = response.lines();
     let http_status = lines.next().ok_or_else(|| anyhow!("Invalid status code"))?;
-    let mut http_status = http_status.split(" ");
+    let mut http_status = http_status.split(' ');
     http_status
         .next()
         .ok_or_else(|| anyhow!("Invalid status code"))?;

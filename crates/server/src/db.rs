@@ -145,22 +145,18 @@ impl Db {
                 }
                 Err(err) => {
                     let lost_race = err.as_database_error()
-                        .map(|e| e.is_unique_violation())
-                        .unwrap_or(false);
+                        .is_some_and(sqlx::error::DatabaseError::is_unique_violation);
                     if lost_race {
                         continue;
                     }
                     error!("Creating client for dynamic link failed: {}", err.to_string());
-                    return Err(anyhow!("Database error on create_dynamic_client: {}", err));
+                    return Err(anyhow!("Database error on create_dynamic_client: {err}"));
                 }
             }
         }
 
         Err(anyhow!(
-            "Could not assign a free sdn_client_ip in {}/{} after {} attempts",
-            network,
-            netmask,
-            max_attempts,
+            "Could not assign a free sdn_client_ip in {network}/{netmask} after {max_attempts} attempts",
         ))
     }
 
@@ -171,10 +167,10 @@ impl Db {
     ) -> Result<String, anyhow::Error> {
         let network_addr: Ipv4Addr = network
             .parse()
-            .map_err(|_| anyhow!("Invalid network address: {}", network))?;
+            .map_err(|_| anyhow!("Invalid network address: {network}"))?;
         let netmask_addr: Ipv4Addr = netmask
             .parse()
-            .map_err(|_| anyhow!("Invalid netmask: {}", netmask))?;
+            .map_err(|_| anyhow!("Invalid netmask: {netmask}"))?;
 
         let network_bits = u32::from(network_addr);
         let netmask_bits = u32::from(netmask_addr);
@@ -184,11 +180,7 @@ impl Db {
         let first_host = network_bits.checked_add(1).unwrap_or(network_bits);
         let last_host = broadcast_bits.checked_sub(1).unwrap_or(broadcast_bits);
         if first_host > last_host {
-            return Err(anyhow!(
-                "No usable host addresses in {}/{}",
-                network,
-                netmask
-            ));
+            return Err(anyhow!("No usable host addresses in {network}/{netmask}"));
         }
 
         let used: HashSet<u32> = sqlx::query_scalar!("SELECT sdn_client_ip FROM clients")
@@ -206,9 +198,7 @@ impl Db {
         }
 
         Err(anyhow!(
-            "No free sdn_client_ip available in {}/{}",
-            network,
-            netmask
+            "No free sdn_client_ip available in {network}/{netmask}"
         ))
     }
 
@@ -230,21 +220,15 @@ impl Db {
     ) -> Result<String, anyhow::Error> {
         match self.check_link_key(link_key).await {
             Ok(is_linked) => {
-                let has_used = match is_linked.used {
-                    Some(value) => value,
-                    _ => {
-                        return Err(anyhow!("Unexpected error on auth"));
-                    }
+                let Some(has_used) = is_linked.used else {
+                    return Err(anyhow!("Unexpected error on auth"));
                 };
                 if has_used {
                     return Err(anyhow!("Link key already used"));
                 }
 
-                let client_id = match is_linked.client_id {
-                    Some(value) => value,
-                    _ => {
-                        return Err(anyhow!("No user"));
-                    }
+                let Some(client_id) = is_linked.client_id else {
+                    return Err(anyhow!("No user"));
                 };
 
                 let mut tx = self.pool.begin().await?;
@@ -314,24 +298,21 @@ LEFT JOIN auth_links ON clients.id=auth_links.client_id WHERE clients.id=?
         email: &str,
         password_hash: &str,
     ) -> Result<bool, anyhow::Error> {
-        match self.get_user_by_email(email).await {
-            Ok(_) => {
-                sqlx::query("UPDATE users SET password_hash = ? WHERE email = ?")
-                    .bind(password_hash)
-                    .bind(email)
-                    .execute(&self.pool)
-                    .await?;
-                Ok(false)
-            }
-            Err(_) => {
-                sqlx::query("INSERT INTO users (email, password_hash, role) VALUES (?, ?, ?)")
-                    .bind(email)
-                    .bind(password_hash)
-                    .bind("admin")
-                    .execute(&self.pool)
-                    .await?;
-                Ok(true)
-            }
+        if self.get_user_by_email(email).await.is_ok() {
+            sqlx::query("UPDATE users SET password_hash = ? WHERE email = ?")
+                .bind(password_hash)
+                .bind(email)
+                .execute(&self.pool)
+                .await?;
+            Ok(false)
+        } else {
+            sqlx::query("INSERT INTO users (email, password_hash, role) VALUES (?, ?, ?)")
+                .bind(email)
+                .bind(password_hash)
+                .bind("admin")
+                .execute(&self.pool)
+                .await?;
+            Ok(true)
         }
     }
 

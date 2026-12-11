@@ -108,7 +108,7 @@ pub fn authenticate(config: NetplaneConfig) -> anyhow::Result<()> {
         Some(config.auth_port)
     };
 
-    RT.block_on(auth_client(
+    auth_client(
         &config.authkey_path,
         &config.public_key_path,
         &config.private_key_path,
@@ -116,7 +116,7 @@ pub fn authenticate(config: NetplaneConfig) -> anyhow::Result<()> {
         &config.link_code,
         false,
         auth_port,
-    ))
+    )
 }
 
 /// Establish the tunnel and stream status until it ends or [`disconnect`] is
@@ -143,7 +143,7 @@ pub fn connect(config: NetplaneConfig, sink: StreamSink<ConnectionEvent>) -> any
             let port = if config.port == 0 { 5000 } else { config.port };
             let control_addr = format!("{}:{}", config.host, port);
 
-            let auth_key = load_auth_key(config.authkey_path.clone())?;
+            let auth_key = load_auth_key(&config.authkey_path)?;
             let mut transport =
                 create_transport(&control_addr, Some(config.transport.clone())).await?;
 
@@ -173,8 +173,7 @@ pub fn connect(config: NetplaneConfig, sink: StreamSink<ConnectionEvent>) -> any
                 &config.private_key_path,
                 None,
                 None,
-            )
-            .await?;
+            )?;
 
             // `update_loop`'s internal token handling busy-spins on cancel, so
             // drive cancellation here by aborting the task instead
@@ -226,7 +225,7 @@ pub fn prepare_tunnel(config: NetplaneConfig) -> anyhow::Result<TunnelParams> {
         let port = if config.port == 0 { 5000 } else { config.port };
         let control_addr = format!("{}:{}", config.host, port);
 
-        let auth_key = load_auth_key(config.authkey_path.clone())?;
+        let auth_key = load_auth_key(&config.authkey_path)?;
         let mut transport =
             create_transport(&control_addr, Some(config.transport.clone())).await?;
 
@@ -304,8 +303,7 @@ pub fn connect_fd(
                 &config.public_key_path,
                 &config.private_key_path,
                 None,
-            )
-            .await?;
+            )?;
 
             // `update_loop`'s internal token handling busy-spins on cancel, so
             // drive cancellation here by aborting the task instead

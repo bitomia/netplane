@@ -88,51 +88,36 @@ pub async fn login(
     State(state): State<AppState>,
     Json(payload): Json<LoginRequest>,
 ) -> WebResultWithHeaders<LoginResponse> {
-    match state.db.get_user_by_email(&payload.email).await {
-        Ok(user) => {
-            if verify(&payload.password, &user.password_hash).unwrap_or(false) {
-                let claims = Claims {
-                    email: payload.email.clone(),
-                    exp: (chrono::Utc::now() + chrono::Duration::hours(24)).timestamp() as usize,
-                };
+    if let Ok(user) = state.db.get_user_by_email(&payload.email).await {
+        if verify(&payload.password, &user.password_hash).unwrap_or(false) {
+            let claims = Claims {
+                email: payload.email.clone(),
+                exp: (chrono::Utc::now() + chrono::Duration::hours(24)).timestamp() as usize,
+            };
 
-                match encode(
-                    &Header::default(),
-                    &claims,
-                    &EncodingKey::from_secret(state.jwt_secret.as_ref()),
-                ) {
-                    Ok(token) => {
-                        let mut headers = HeaderMap::new();
-                        let cookie_value = format!(
-                            "auth_token={}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400",
-                            token
-                        );
-                        headers.insert("Set-Cookie", cookie_value.parse().unwrap());
-                        (
-                            StatusCode::OK,
-                            headers,
-                            Ok(Json(LoginResponse { success: true })),
-                        )
-                    }
-                    Err(_) => {
-                        let headers = HeaderMap::new();
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            headers,
-                            Err(Json("Failed to generate token".to_string())),
-                        )
-                    }
-                }
+            if let Ok(token) = encode(
+                &Header::default(),
+                &claims,
+                &EncodingKey::from_secret(state.jwt_secret.as_ref()),
+            ) {
+                let mut headers = HeaderMap::new();
+                let cookie_value =
+                    format!("auth_token={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400");
+                headers.insert("Set-Cookie", cookie_value.parse().unwrap());
+                (
+                    StatusCode::OK,
+                    headers,
+                    Ok(Json(LoginResponse { success: true })),
+                )
             } else {
                 let headers = HeaderMap::new();
                 (
-                    StatusCode::UNAUTHORIZED,
+                    StatusCode::INTERNAL_SERVER_ERROR,
                     headers,
-                    Err(Json("Invalid credentials".to_string())),
+                    Err(Json("Failed to generate token".to_string())),
                 )
             }
-        }
-        Err(_) => {
+        } else {
             let headers = HeaderMap::new();
             (
                 StatusCode::UNAUTHORIZED,
@@ -140,6 +125,13 @@ pub async fn login(
                 Err(Json("Invalid credentials".to_string())),
             )
         }
+    } else {
+        let headers = HeaderMap::new();
+        (
+            StatusCode::UNAUTHORIZED,
+            headers,
+            Err(Json("Invalid credentials".to_string())),
+        )
     }
 }
 
@@ -157,9 +149,8 @@ pub async fn get_clients(
     State(state): State<AppState>,
     TypedHeader(cookie): TypedHeader<Cookie>,
 ) -> WebResult<Vec<crate::db::Client>> {
-    let token = match cookie.get("auth_token") {
-        Some(token) => token,
-        None => return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string()),
+    let Some(token) = cookie.get("auth_token") else {
+        return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string());
     };
 
     if verify_jwt(token, &state.jwt_secret).is_err() {
@@ -189,9 +180,8 @@ pub async fn create_client(
     TypedHeader(cookie): TypedHeader<Cookie>,
     Json(payload): Json<CreateClientRequest>,
 ) -> WebResult<crate::db::Client> {
-    let token = match cookie.get("auth_token") {
-        Some(token) => token,
-        None => return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string()),
+    let Some(token) = cookie.get("auth_token") else {
+        return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string());
     };
 
     if verify_jwt(token, &state.jwt_secret).is_err() {
@@ -229,9 +219,8 @@ pub async fn delete_client(
     TypedHeader(cookie): TypedHeader<Cookie>,
     Json(payload): Json<DeleteClientRequest>,
 ) -> WebResult<Vec<crate::db::Client>> {
-    let token = match cookie.get("auth_token") {
-        Some(token) => token,
-        None => return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string()),
+    let Some(token) = cookie.get("auth_token") else {
+        return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string());
     };
 
     if verify_jwt(token, &state.jwt_secret).is_err() {
@@ -287,7 +276,7 @@ pub async fn verify_client(
     State(state): State<AppState>,
     TypedHeader(Authorization(bearer)): TypedHeader<Authorization<Bearer>>,
 ) -> (StatusCode, Result<(), Json<ServerError>>) {
-    let bearer_token = bearer.token().to_string();
+    let bearer_token = bearer.token();
 
     match netplane_common::crypto::verify_signed_key(bearer_token) {
         Ok(auth_client) => {
@@ -305,14 +294,12 @@ pub async fn get_user_data(
     State(state): State<AppState>,
     TypedHeader(cookie): TypedHeader<Cookie>,
 ) -> WebResult<UserDataResponse> {
-    let token = match cookie.get("auth_token") {
-        Some(token) => token,
-        None => return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string()),
+    let Some(token) = cookie.get("auth_token") else {
+        return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string());
     };
 
-    let claims = match verify_jwt(token, &state.jwt_secret) {
-        Ok(claims) => claims,
-        Err(_) => return web_err!(StatusCode::UNAUTHORIZED, "Invalid token".to_string()),
+    let Ok(claims) = verify_jwt(token, &state.jwt_secret) else {
+        return web_err!(StatusCode::UNAUTHORIZED, "Invalid token".to_string());
     };
 
     match state.db.get_user_by_email(&claims.email).await {
@@ -339,14 +326,12 @@ pub async fn get_server_stats(
     State(state): State<AppState>,
     TypedHeader(cookie): TypedHeader<Cookie>,
 ) -> WebResult<ServerStatsResponse> {
-    let token = match cookie.get("auth_token") {
-        Some(token) => token,
-        None => return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string()),
+    let Some(token) = cookie.get("auth_token") else {
+        return web_err!(StatusCode::UNAUTHORIZED, "No auth token".to_string());
     };
-    let _ = match verify_jwt(token, &state.jwt_secret) {
-        Ok(claims) => claims,
-        Err(_) => return web_err!(StatusCode::UNAUTHORIZED, "Invalid token".to_string()),
-    };
+    if verify_jwt(token, &state.jwt_secret).is_err() {
+        return web_err!(StatusCode::UNAUTHORIZED, "Invalid token".to_string());
+    }
 
     web_ok!(ServerStatsResponse {
         transport_mode: state.server_stats.transport_mode.as_string(),
