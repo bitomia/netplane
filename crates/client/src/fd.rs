@@ -18,6 +18,9 @@ pub enum PlatformFd {
 // SAFETY: `PlatformFd` only carries the raw fd/handle value. It owns nothing
 // and the OS handle has no thread affinity, so moving it between threads is sound.
 unsafe impl Send for PlatformFd {}
+// SAFETY: `PlatformFd` is an immutable `Copy` value with no interior mutability,
+// so sharing references to it across threads is sound.
+unsafe impl Sync for PlatformFd {}
 
 impl PlatformFd {
     /// Create a new `PlatformFd` from a platform-specific raw file descriptor
