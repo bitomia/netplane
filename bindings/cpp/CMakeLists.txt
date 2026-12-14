@@ -20,7 +20,7 @@ set(NETPLANE_LIB ${WORKSPACE_DIR}/target/${CARGO_TARGET_SUBDIR}/${CMAKE_STATIC_L
 
 add_custom_command(
     OUTPUT ${NETPLANE_LIB}
-    COMMAND cargo build -p netplane_client ${CARGO_PROFILE_FLAG}
+    COMMAND cargo build -p netplane-client ${CARGO_PROFILE_FLAG}
     WORKING_DIRECTORY ${WORKSPACE_DIR}
     COMMENT "Building netplane_client (cargo)"
     VERBATIM

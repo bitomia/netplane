@@ -8,7 +8,7 @@ include = ["HandshakeResult"]
 
 [parse]
 parse_deps = false
-include = ["netplane_client"]
+include = ["netplane-client"]
 
 [fn]
 prefix = ""

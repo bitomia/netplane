@@ -16,7 +16,7 @@ all:
 
 .PHONY: test
 test:
-	cargo build -r -p netplane_client
+	cargo build -r -p netplane-client
 	$(GO) test -ldflags="-extldflags '-L$(LIB_DIR) -Wl,-rpath,$(LIB_DIR)'" -v .
 
 clean:

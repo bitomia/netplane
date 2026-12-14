@@ -9,7 +9,7 @@ endif
 .PHONY: bindgen
 bindgen:
 	cd $(ROOT_DIR)../.. && \
-	cbindgen --config $(ROOT_DIR)cbindgen.toml --crate netplane_client --output $(ROOT_DIR)netplane.h
+	cbindgen --config $(ROOT_DIR)cbindgen.toml --crate netplane-client --output $(ROOT_DIR)netplane.h
 
 clean:
 	-$(RM) -f netplane.h
