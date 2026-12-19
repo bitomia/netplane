@@ -17,6 +17,17 @@ const _transportLabels = {
   Transport.udp: 'UDP',
 };
 
+/// On iOS, show the native edit menu instead of shadcn's
+Widget _contextMenuBuilder(
+  BuildContext context,
+  EditableTextState editableTextState,
+) {
+  if (SystemContextMenu.isSupportedByField(editableTextState)) {
+    return SystemContextMenu.editableText(editableTextState: editableTextState);
+  }
+  return ShadInputState.defaultContextMenuBuilder(context, editableTextState);
+}
+
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -160,13 +171,21 @@ class _LoginPageState extends State<LoginPage> {
                   ShadInput(
                     controller: _serverController,
                     placeholder: const Text('Enter server name'),
+                    contextMenuBuilder: _contextMenuBuilder,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    smartDashesType: SmartDashesType.disabled,
+                    smartQuotesType: SmartQuotesType.disabled,
                   ),
                   const SizedBox(height: 12),
                   ShadInput(
                     controller: _linkCodeController,
                     placeholder: const Text('Enter link code'),
-                    // The link code authenticates the client, so treat it as a
-                    // password: masked by default, revealable on demand.
+                    contextMenuBuilder: _contextMenuBuilder,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    smartDashesType: SmartDashesType.disabled,
+                    smartQuotesType: SmartQuotesType.disabled,
                     obscureText: !_showLinkCode,
                     trailing: ShadButton.ghost(
                       width: 24,
