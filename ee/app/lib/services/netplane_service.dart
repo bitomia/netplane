@@ -10,8 +10,8 @@ import 'vpn_service_android.dart';
 ///
 /// Keygen and authentication always run in-process via the Rust bridge
 /// (`src/rust/api/client.dart`). Opening the tunnel is platform-specific:
-///   - macOS: driven through the NetworkExtension `PacketTunnel` extension via
-///     [VpnChannel] (a sandboxed app can't create a utun itself).
+///   - macOS and iOS: driven through the NetworkExtension `PacketTunnel`
+///     extension via [VpnChannel] (a sandboxed app can't create a utun itself).
 ///   - Android: the Rust bridge runs the handshake, then a `VpnService`
 ///     ([AndroidVpnChannel]) creates the TUN and hands its fd back to the Rust
 ///     packet loop (only a `VpnService` may create a TUN).
@@ -23,10 +23,15 @@ class NetplaneService {
   /// macOS auto-assigns the utun name (the value is ignored there); Linux uses it.
   String get _defaultTunDev => Platform.isMacOS ? 'utun' : 'tun0';
 
-  /// Directory that holds the key/auth files. On macOS this must be the shared
-  /// App Group container so the extension process can read the same files.
+  /// The platforms whose tunnel runs in the NetworkExtension `PacketTunnel`
+  /// extension rather than in this process.
+  bool get _usesNetworkExtension => Platform.isMacOS || Platform.isIOS;
+
+  /// Directory that holds the key/auth files. With a NetworkExtension this must
+  /// be the shared App Group container so the extension process can read the
+  /// same files.
   Future<String> _keyDir() async {
-    if (Platform.isMacOS) {
+    if (_usesNetworkExtension) {
       return VpnChannel.sharedContainerPath();
     }
     final dir = await getApplicationSupportDirectory();
@@ -96,7 +101,7 @@ class NetplaneService {
         rethrow;
       }
     }
-    if (Platform.isMacOS) {
+    if (_usesNetworkExtension) {
       await VpnChannel.start({
         'host': config.host,
         'port': config.port,
@@ -137,7 +142,7 @@ class NetplaneService {
 
   /// Cancel the active connection, if any.
   Future<void> stop() async {
-    if (Platform.isMacOS) {
+    if (_usesNetworkExtension) {
       return VpnChannel.stop();
     }
     // Stop the Rust packet loop first, then close the TUN fd via the service.

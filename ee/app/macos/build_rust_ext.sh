@@ -35,10 +35,10 @@ for arch in ${ARCHS:-arm64}; do
 
   rustup target add "$triple" >/dev/null 2>&1 || true
 
-  echo "cargo build -p netplane_client --target $triple ${PROFILE_FLAG}"
+  echo "cargo build -p netplane-client --target $triple ${PROFILE_FLAG}"
   cargo build \
     --manifest-path "${REPO_ROOT}/Cargo.toml" \
-    -p netplane_client \
+    -p netplane-client \
     --target "$triple" \
     ${PROFILE_FLAG}
 

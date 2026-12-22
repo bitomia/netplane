@@ -2,12 +2,16 @@ import NetworkExtension
 import Darwin
 import os.log
 
-/// macOS Packet Tunnel Provider for netplane.
+/// macOS and iOS Packet Tunnel Provider for netplane.
+///
+/// Both platforms compile this one file: the iOS `PacketTunnel` target in
+/// `ios/Runner.xcodeproj` references it here, so keep it free of
+/// macOS-only APIs.
 ///
 /// The system creates the `utun` interface for this (entitled) extension process
 /// and we hand its file descriptor to the `netplane_client` Rust core via the C
 /// FFI declared in `PacketTunnel-Bridging-Header.h`. This is the only supported
-/// way to run a TUN on macOS — a sandboxed GUI app cannot open `utun` itself.
+/// way to run a TUN on macOS and iOS — a sandboxed app cannot open `utun` itself.
 ///
 /// Flow (see `startTunnel`): create transport → handshake (gets IP/netmask) →
 /// `setTunnelNetworkSettings` → locate the utun fd → `netplane_client_run_fd`.

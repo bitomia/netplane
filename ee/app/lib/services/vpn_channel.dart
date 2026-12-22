@@ -1,8 +1,9 @@
 import 'package:flutter/services.dart';
 
-/// Dart side of the macOS NetworkExtension bridge (`macos/Runner/VpnChannel.swift`).
+/// Dart side of the NetworkExtension bridge (`macos/Runner/VpnChannel.swift`
+/// and `ios/Runner/VpnChannel.swift`).
 ///
-/// On macOS the TUN device lives in the `PacketTunnel` extension, so the app
+/// On macOS and iOS the TUN device lives in the `PacketTunnel` extension, so the app
 /// drives connect/disconnect through `NETunnelProviderManager` over these
 /// channels rather than the in-process Rust bridge.
 class VpnChannel {
