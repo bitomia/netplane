@@ -8,6 +8,8 @@ pub mod git;
 pub mod noise_session;
 pub mod packet;
 pub mod transport;
+pub mod udp_transport;
+pub mod ws_transport;
 
 // Internal protocol headers
 pub const HANDSHAKE_REQUEST_HEADER: [u8; 3] = [0, 1, 2];
