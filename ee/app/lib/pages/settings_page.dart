@@ -1,8 +1,17 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../services/netplane_service.dart';
+import '../services/theme_store.dart';
 import 'login_page.dart';
+
+const _themeOptions = [
+  (mode: ThemeMode.system, label: 'System', icon: LucideIcons.monitor),
+  (mode: ThemeMode.light, label: 'Light', icon: LucideIcons.sun),
+  (mode: ThemeMode.dark, label: 'Dark', icon: LucideIcons.moon),
+];
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -31,8 +40,68 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
-            const Expanded(
-              child: Center(child: Text('Settings')),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  Text('Appearance', style: theme.textTheme.large),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Choose how Netplane looks.',
+                    style: theme.textTheme.muted,
+                  ),
+                  const SizedBox(height: 12),
+                  ValueListenableBuilder<ThemeMode>(
+                    valueListenable: ThemeStore.instance.themeMode,
+                    builder: (context, currentMode, _) {
+                      return Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.muted,
+                          borderRadius: theme.radius,
+                          border: Border.all(color: theme.colorScheme.border),
+                        ),
+                        child: Row(
+                          children: _themeOptions.map((option) {
+                            final selected = currentMode == option.mode;
+                            void onPressed() => unawaited(
+                              ThemeStore.instance.setThemeMode(option.mode),
+                            );
+                            final label = Flexible(
+                              child: Text(
+                                option.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                            final icon = Icon(option.icon, size: 16);
+                            const padding = EdgeInsets.symmetric(horizontal: 8);
+
+                            return Expanded(
+                              child: selected
+                                  ? ShadButton(
+                                      height: 36,
+                                      gap: 6,
+                                      padding: padding,
+                                      onPressed: onPressed,
+                                      leading: icon,
+                                      child: label,
+                                    )
+                                  : ShadButton.ghost(
+                                      height: 36,
+                                      gap: 6,
+                                      padding: padding,
+                                      onPressed: onPressed,
+                                      leading: icon,
+                                      child: label,
+                                    ),
+                            );
+                          }).toList(),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.all(16),
